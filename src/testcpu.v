@@ -32,7 +32,8 @@ reg [31:0] registers[31];
 `ifndef SYNTHESIS
 initial registers[2] = 2500;  // Stack pointer
 initial registers[1] = 1500;  // Return pointer
-initial registers[10] = $signed(-1);  // First func argument
+initial registers[10] = 2;  // First func argument  b
+initial registers[11] = 1;  // Second func argument f
 `endif
 
 reg[31:0] aupic_offset = 0;
@@ -153,7 +154,7 @@ always @(posedge a_Clock) begin
             b_imm[11] <= a_ToDecode[7];
             b_imm[31:12] <= {20{a_ToDecode[31]}};
             decode_state <= `EXE;
-            $display("todecode %0X", a_ToDecode);
+            //$display("todecode %0X", a_ToDecode);
         end
         `EXE: begin
             $display("Executing insn %0b - %0d", insn, pc - 4);
@@ -164,7 +165,7 @@ always @(posedge a_Clock) begin
                     NewRDVal <= u_imm;
                 end
                 `AUIPC: begin
-                    aupic_offset[31:12] = u_imm;
+                    aupic_offset = u_imm;
                     aupic_offset = pc + aupic_offset;
                     NewRDVal <= aupic_offset;
                     write_to_rd <= 1;
@@ -179,7 +180,7 @@ always @(posedge a_Clock) begin
                     NewRDVal <= pc + 4;
                     pc <= (registers[ris_rs1] + i_imm) & (~1);
                     //$display("---JALR--- rs1: %0d, rd: %0d, imm %0d, funct3 %0d", ris_rs1, ris_rd, i_imm, ris_funct3);
-                    $display("RetVal1: %0d, RetVal2: %0d", registers[10], registers[11]);
+                    $display("RetVal1: %d, RetVal2: %0d", $signed(registers[10]), registers[11]);
                     if ((pc & ('b11)) != 0) begin
                         // TODO: addr misaligned exceptions unless 16 insns are enabled
                     end
@@ -228,7 +229,7 @@ always @(posedge a_Clock) begin
                 `REG_IMM: begin  // Register immediate insn handling
                 write_to_rd <= 1;
                 unique case (ris_funct3)
-                `ADD_SUB: begin  // Immediate sub does not exists
+                `ADD_SUB: begin  // Immediate sub does not exist
                     NewRDVal <= registers[ris_rs1] + i_imm;
                 end
                 `SLT: begin
@@ -256,8 +257,8 @@ always @(posedge a_Clock) begin
                     NewRDVal <= registers[ris_rs1] << i_imm[4:0];
                 end
                 `SRL_SRA: begin
-                    if (i_imm[30]) begin
-                        NewRDVal <= registers[ris_rs1] >>> i_imm[4:0];
+                    if (a_ToDecode[30]) begin
+                        NewRDVal <= $signed(registers[ris_rs1]) >>> i_imm[4:0];
                     end else begin
                         NewRDVal <= registers[ris_rs1] >> i_imm[4:0];
                     end
@@ -268,7 +269,7 @@ always @(posedge a_Clock) begin
                 write_to_rd <= 1;
                 unique case (ris_funct3)
                 `ADD_SUB: begin
-                    if ( i_imm[30]) begin
+                    if (a_ToDecode[30] == 1) begin
                         NewRDVal <= registers[ris_rs1] - registers[ris_rs2];
                     end else begin
                         NewRDVal <= registers[ris_rs1] + registers[ris_rs2];
@@ -278,7 +279,7 @@ always @(posedge a_Clock) begin
                     NewRDVal <= registers[ris_rs1] << registers[ris_rs2];
                 end
                 `SRL_SRA: begin
-                    if (i_imm[30]) begin
+                    if (a_ToDecode[30]) begin
                         NewRDVal <= registers[ris_rs1] >>> registers[ris_rs2];
                     end else begin
                         NewRDVal <= registers[ris_rs1] >> registers[ris_rs2];
@@ -350,7 +351,7 @@ end
 
 function automatic void DoBranch();
 begin
-    $display("Brnach to %0d, branch offset: %0d",pc + b_imm, b_imm);
+    $display("Branch to %0d, branch offset: %0d",pc + b_imm, b_imm);
     pc <= pc + b_imm;
     CheckIsFourByteAligned(pc);
 end
