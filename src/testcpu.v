@@ -4,7 +4,6 @@ module testcpu
 
    output reg [5:0] a_WriteSize,
    output reg [31:0] a_ToWrite,
-   // output reg [5:0] a_ReadSize,
    output reg [31:0] a_Address,
    input reg [31:0] a_ReadResult
 );
@@ -36,8 +35,6 @@ initial registers[10] = 2;  // First func argument  b
 initial registers[11] = 1;  // Second func argument f
 `endif
 
-reg[31:0] aupic_offset = 0;
-
 reg[31:0] u_imm;
 
 reg[31:0] pc = 0;
@@ -52,6 +49,7 @@ reg[31:0] s_imm;
 reg[31:0] NewRDVal = 0;
 reg write_to_rd = 0;
 reg [31:0] a_ToDecode;
+
 `define LUI 'b0110111
 `define AUIPC 'b0010111
 `define JAL 'b1101111
@@ -165,9 +163,7 @@ always @(posedge a_Clock) begin
                     NewRDVal <= u_imm;
                 end
                 `AUIPC: begin
-                    aupic_offset = u_imm;
-                    aupic_offset = pc + aupic_offset;
-                    NewRDVal <= aupic_offset;
+                    NewRDVal <= pc + u_imm;
                     write_to_rd <= 1;
                 end
                 `JAL: begin
