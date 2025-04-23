@@ -74,6 +74,7 @@ int main(int argc, char **argv)
                 case 8: static_cast<uint8_t*>(cpu_memory)[addr] = tb->a_ToWrite; break;
                	case 16: *reinterpret_cast<uint16_t*>(static_cast<char*>(cpu_memory) + addr) = tb->a_ToWrite; break;
                 case 32: *reinterpret_cast<uint32_t*>(static_cast<char*>(cpu_memory) + addr) = tb->a_ToWrite; break;
+				case 64: *reinterpret_cast<uint64_t*>(static_cast<char*>(cpu_memory) + addr) = tb->a_ToWrite; break;
                 default: assert(0);
             }
 		}
