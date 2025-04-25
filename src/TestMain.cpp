@@ -33,7 +33,7 @@ int main(int argc, char **argv)
 
     int offset = 0;
 
-  	const char * cmd = "riscv32-unknown-elf-objcopy /run/media/Filip/E_Volume/programming/clion/RISC-V_test/cmake-build-debug-risc-v32/RISC_V_test --dump-section .text=/dev/stdout";
+  	const char * cmd = "riscv32-unknown-elf-objcopy /run/media/Filip/E_Volume/programming/clion/RISC-V_test/cmake-build-debug-risc-v64/RISC_V_test --dump-section .text=/dev/stdout";
 	std::array<char, 1024> buffer;
 
 	//std::unique_ptr<FILE, decltype(&pclose)> pipe(popen(cmd, "r"), pclose);
@@ -69,6 +69,7 @@ int main(int argc, char **argv)
 		}
 		else // Write
 		{
+			// printf("Writign at: %d\n", addr);
 			switch(tb->a_WriteSize)
             {
                 case 8: static_cast<uint8_t*>(cpu_memory)[addr] = tb->a_ToWrite; break;

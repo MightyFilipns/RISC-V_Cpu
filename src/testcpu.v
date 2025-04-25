@@ -1,11 +1,11 @@
 module testcpu
 (
    input wire a_Clock,
+   input reg [63:0] a_ReadResult,
 
    output reg [7:0] a_WriteSize,
    output reg [63:0] a_ToWrite,
-   output reg [63:0] a_Address,
-   input reg [63:0] a_ReadResult
+   output reg [63:0] a_Address
 );
 `include "Defines.v"
 
@@ -34,8 +34,8 @@ reg [`REGLEN:0] registers[31];
 `ifndef SYNTHESIS
 initial registers[2] = 2500;  // Stack pointer
 initial registers[1] = 1500;  // Return pointer
-initial registers[10] = 2;  // First func argument  b
-initial registers[11] = 1;  // Second func argument f
+initial registers[10] = 5;  // First func argument  b
+initial registers[11] = 6;  // Second func argument f
 `endif
 
 reg[`REGLEN:0] u_imm;
@@ -112,7 +112,7 @@ always @(posedge a_Clock) begin
     endcase
 end
 
-task static DecodeInsn();
+task DecodeInsn();
     // In this state the a_ReadResult is always the next insn
     a_ToDecode = a_ReadResult;
     insn <= a_ToDecode[0+:7];
@@ -149,8 +149,8 @@ task static DecodeInsn();
     b_imm[11] <= a_ToDecode[7];
     b_imm[63:12] <= {52{a_ToDecode[31]}};
 endtask
-task static EXECUTE();
-$display("Executing insn %0b - %0d", insn, pc - 4);
+task EXECUTE();
+$display("Executing insn %0b - %0d", insn, (pc / 4) + 1);
 unique case (insn)
     `LUI: begin
         write_to_rd <= 1;
@@ -206,6 +206,7 @@ unique case (insn)
         // TODO: implemented when needed
     end
     `SYSTEM: begin
+        ExecuteCSR();
         // TODO: implemented when needed
     end
     `ifndef SYNTHESIS
@@ -213,9 +214,55 @@ unique case (insn)
     `endif
 endcase
 endtask
-task static ExecuteWideRegReg();
+
+task ExecuteWideRegReg();
     write_to_rd <= 1;
+    unique case (ris_funct7)
+        `M_EXT: ExecuteWRRMExt();
+        default: ExecuteWRRBase();
+    endcase
+    
+    NewRDVal[31:0] <= bit32_temp[31:0];
+    NewRDVal[63:32] <= {32{bit32_temp[31]}};
+endtask
+
+task ExecuteWRRMExt();
     unique case (ris_funct3)
+        `MUL: bit32_temp <= registers[ris_rs1][31:0] * registers[ris_rs2][31:0];
+        `DIV: begin
+            if (registers[ris_rs2][31:0] == 0)
+            bit32_temp <= -1;
+            else if (registers[ris_rs1][31:0] == 'h80_00_00_00 && registers[ris_rs2][31:0] == -1)  // Special case Overflow
+                bit32_temp <= 'h80_00_00_00;
+            else
+            bit32_temp <= $signed(registers[ris_rs1][31:0]) / $signed(registers[ris_rs2][31:0]);
+        end
+        `DIVU: begin
+            if (registers[ris_rs2][31:0] == 0)
+                bit32_temp <= -1;
+            else
+                bit32_temp <= $unsigned(registers[ris_rs1][31:0]) / $unsigned(registers[ris_rs2][31:0]);
+        end
+        `REM: begin
+            if (registers[ris_rs2][31:0] == 0)
+                bit32_temp <= registers[ris_rs1][31:0];
+            else if (registers[ris_rs1][31:0] == 'h80_00_00_00 && registers[ris_rs2][31:0] == -1)  // Special case Overflow
+                bit32_temp <= 0;
+            else
+                bit32_temp <= $signed(registers[ris_rs1][31:0]) % $signed(registers[ris_rs2][31:0]);
+        end
+        `REMU: begin
+            if (registers[ris_rs2][31:0] == 0)
+                bit32_temp <= registers[ris_rs1][31:0];
+            else
+                bit32_temp <= $unsigned(registers[ris_rs1][31:0]) % $unsigned(registers[ris_rs2][31:0]);
+        end
+    endcase
+endtask
+
+// Handles Wide Reg to Reg RV64I insn
+task ExecuteWRRBase();
+unique case (ris_funct3)
     `ADD_SUB: begin
         bit32_temp <= i_imm[31:0] + registers[ris_rs1][31:0];
     end
@@ -230,13 +277,11 @@ task static ExecuteWideRegReg();
         end
     end
     endcase
-    NewRDVal[31:0] <= bit32_temp[31:0];
-    NewRDVal[63:32] <= {32{bit32_temp[31]}};
 endtask
 
 
 
-task static ExecuteWideRegImm();
+task ExecuteWideRegImm();
     write_to_rd <= 1;
     unique case (ris_funct3)
     `ADD_SUB: begin
@@ -261,7 +306,7 @@ task static ExecuteWideRegImm();
     NewRDVal[63:32] <= {32{bit32_temp[31]}};
 endtask
 
-task static ExecuteRegImm();
+task ExecuteRegImm();
     write_to_rd <= 1;
     unique case (ris_funct3)
     `ADD_SUB: begin  // Immediate sub does not exist
@@ -306,53 +351,121 @@ endtask
 //     write_to_rd <= 1;
 // endfunction
 
-task static ExecuteRegReg();
+task ExecuteRegReg();
     write_to_rd <= 1;
+    $display("REG_REG");
+    unique case (ris_funct7)
+        `M_EXT: ExecuteMExtRegReg();
+        default: ExecuteBaseRegReg();
+    endcase
+endtask
+
+task ExecuteBaseRegReg();
     unique case (ris_funct3)
-        `ADD_SUB: begin
-            if (a_ToDecode[30] == 1) begin
-                NewRDVal <= registers[ris_rs1] - registers[ris_rs2];
-            end else begin
-                NewRDVal <= registers[ris_rs1] + registers[ris_rs2];
-            end
+    `ADD_SUB: begin
+        if (a_ToDecode[30] == 1) begin
+            NewRDVal <= registers[ris_rs1] - registers[ris_rs2];
+        end else begin
+            NewRDVal <= registers[ris_rs1] + registers[ris_rs2];
         end
-        `SLL: begin
-            NewRDVal <= registers[ris_rs1] << registers[ris_rs2];
+    end
+    `SLL: begin
+        NewRDVal <= registers[ris_rs1] << registers[ris_rs2];
+    end
+    `SRL_SRA: begin
+        if (a_ToDecode[30]) begin
+            NewRDVal <= registers[ris_rs1] >>> registers[ris_rs2];
+        end else begin
+            NewRDVal <= registers[ris_rs1] >> registers[ris_rs2];
         end
-        `SRL_SRA: begin
-            if (a_ToDecode[30]) begin
-                NewRDVal <= registers[ris_rs1] >>> registers[ris_rs2];
-            end else begin
-                NewRDVal <= registers[ris_rs1] >> registers[ris_rs2];
-            end
-        end
-        `SLT: begin
-            if ($signed(registers[ris_rs1]) < $signed((registers[ris_rs2])))
-                NewRDVal <= 1;
-            else
-                NewRDVal <= 0;
-        end
-        `SLTU: begin
-            if ($unsigned(registers[ris_rs1]) < $unsigned(registers[ris_rs2]))
-                NewRDVal <= 1;
-            else
-                NewRDVal <= 0;
-        end
-        `AND: begin
-            NewRDVal <= registers[ris_rs1] & registers[ris_rs2];
-        end
-        `OR: begin
-            NewRDVal <= registers[ris_rs1] | registers[ris_rs2];
-        end
-        `XOR: begin
-            NewRDVal <= registers[ris_rs1] ^ registers[ris_rs2];
+    end
+    `SLT: begin
+        if ($signed(registers[ris_rs1]) < $signed((registers[ris_rs2])))
+            NewRDVal <= 1;
+        else
+            NewRDVal <= 0;
+    end
+    `SLTU: begin
+        if ($unsigned(registers[ris_rs1]) < $unsigned(registers[ris_rs2]))
+            NewRDVal <= 1;
+        else
+            NewRDVal <= 0;
+    end
+    `AND: begin
+        NewRDVal <= registers[ris_rs1] & registers[ris_rs2];
+    end
+    `OR: begin
+        NewRDVal <= registers[ris_rs1] | registers[ris_rs2];
+    end
+    `XOR: begin
+        NewRDVal <= registers[ris_rs1] ^ registers[ris_rs2];
+    end
+    endcase
+endtask
+
+task ExecuteMExtRegReg();
+    reg [127:0] a;
+    reg [127:0] b;
+    $display("M ext vals %d, %d", registers[ris_rs1], registers[ris_rs2]);
+    unique case (ris_funct3)
+    `MUL: NewRDVal <= registers[ris_rs1] * registers[ris_rs2];
+    `MULH: begin
+        a[63:0] <= registers[ris_rs1];
+        a[127:64] <= {64{registers[ris_rs1][63]}};
+
+        b[63:0] <= registers[ris_rs2];
+        b[127:64] <= {64{registers[ris_rs2][63]}};
+        NewRDVal <= {$signed(a) * $signed(b)}[127:64];
+    end
+    `MULHU:begin
+        a[63:0] <= registers[ris_rs1];
+        a[127:64] <= 0;
+
+        b[63:0] <= registers[ris_rs2];
+        b[127:64] <= 0;
+        NewRDVal <= {$unsigned(a) * $unsigned(b)}[127:64];
+    end
+    `MULHSU: begin
+        a[63:0] <= registers[ris_rs1];
+        a[127:64] <= {64{registers[ris_rs1][63]}};
+
+        b[63:0] <= registers[ris_rs2];
+        b[127:64] <= 0;
+        NewRDVal <= {$signed(a) * $unsigned(b)}[127:64];
+    end
+    `DIV: begin
+        if (registers[ris_rs2] == 0)
+            NewRDVal <= -1;
+        else if (registers[ris_rs1] == 'h80_00_00_00_00_00_00_00 && registers[ris_rs2] == -1)  // Special case Overflow
+            NewRDVal <= 'h80_00_00_00_00_00_00_00;
+        else
+            NewRDVal <= $signed(registers[ris_rs1]) / $signed(registers[ris_rs2]);
+    end
+    `DIVU: begin
+        if (registers[ris_rs2] == 0)
+            NewRDVal <= -1;
+        else
+            NewRDVal <= $unsigned(registers[ris_rs1]) / $unsigned(registers[ris_rs2]);
+    end
+    `REM: begin
+        if (registers[ris_rs2] == 0)
+            NewRDVal <= registers[ris_rs1];
+        else if (registers[ris_rs1] == 'h80_00_00_00_00_00_00_00 && registers[ris_rs2] == -1)  // Special case Overflow
+            NewRDVal <= 0;
+        else
+            NewRDVal <= $signed(registers[ris_rs1]) % $signed(registers[ris_rs2]);
+    end
+    `REMU: begin
+        if (registers[ris_rs2] == 0)
+            NewRDVal <= registers[ris_rs1];
+        else
+            NewRDVal <= $unsigned(registers[ris_rs1]) % $unsigned(registers[ris_rs2]);
         end
     endcase
 endtask
 
 
-
-task static ExecuteBranch();
+task ExecuteBranch();
     unique case (ris_funct3) // Branch insn handling
     `BEQ: begin
         if (registers[ris_rs1] == registers[ris_rs2])
@@ -378,6 +491,16 @@ task static ExecuteBranch();
         if ($unsigned(registers[ris_rs1]) > $unsigned(registers[ris_rs2]))
             DoBranch();
     end
+    endcase
+endtask
+
+task automatic ExecuteCSR();
+    reg [11:0] SRC_DST_CSR;
+    SRC_DST_CSR = a_ToDecode[31:20];
+    unique case (ris_funct3)
+        `CSRRW: begin
+            
+        end
     endcase
 endtask
 

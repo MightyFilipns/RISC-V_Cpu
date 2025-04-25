@@ -53,3 +53,22 @@
 `define FENCE_I 'b001
 
 // Funct3 for CSRs
+`define CSRRW 'b001
+`define CSRRS 'b010
+`define CSRRC 'b011
+`define CSRRWI 'b101
+`define CSRRSI 'b110
+`define CSRRCI 'b111
+
+
+// Funct7 for M extension
+`define M_EXT 'b1
+// Funct3 for M extension
+`define MUL 'b000
+`define MULH 'b001
+`define MULHSU 'b010
+`define MULHU 'b011
+`define DIV 'b100
+`define DIVU 'b101
+`define REM 'b110
+`define REMU 'b111
