@@ -9,6 +9,7 @@
 `define REG_REG 'b0110011
 `define MISC_MEM 'b0001111
 `define SYSTEM 'b1110011
+`define ATOMIC 'b0101111
 
 // 64-bit
 `define WIDE_IMM_REG 'b0011011
@@ -72,3 +73,20 @@
 `define DIVU 'b101
 `define REM 'b110
 `define REMU 'b111
+
+// Funct3 for A extension
+`define ATOMIC_WIDE 'b010
+`define ATOMIC_DOUBLE 'b011
+
+// Funct7 for A extension
+`define LOAD_RESERVED 'b00010
+`define STORE_CONDITIONAL 'b00011
+`define AMOSWAP 'b0001
+`define AMOADD 'b00000
+`define AMOXOR 'b00100
+`define AMOAND 'b01100
+`define AMOOR 'b01000
+`define AMOMIN 'b10000
+`define AMOMAX 'b10100
+`define AMOMINU 'b11000
+`define AMOMAXU 'b11100

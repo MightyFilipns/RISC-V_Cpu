@@ -8,6 +8,7 @@ module testcpu
    output reg [63:0] a_Address
 );
 `include "Defines.v"
+`include "ControlStatusRegisters.v"
 
 `define XLEN 64
 `define REGLEN `XLEN - 1
@@ -30,7 +31,7 @@ reg[6:0] ris_funct7 = 0;
 
 reg[`REGLEN:0] i_imm = 0;
 
-reg [`REGLEN:0] registers[31];
+reg [`REGLEN:0] registers[32];
 `ifndef SYNTHESIS
 initial registers[2] = 2500;  // Stack pointer
 initial registers[1] = 1500;  // Return pointer
@@ -55,6 +56,13 @@ reg [`REGLEN:0] a_ToDecode;
 
 reg[31:0] bit32_temp = 0;
 
+reg ValidReservationSet = 0;
+reg[`REGLEN:0] reservation_set = 0;
+
+
+reg AMO_stage = 0;
+reg StallEXE = 0;
+
 always @(posedge a_Clock) begin
     unique case (decode_state)
         `FETCH: begin
@@ -78,30 +86,13 @@ always @(posedge a_Clock) begin
         end
         `EXE: begin
             EXECUTE();
-            decode_state <= `MEM;
+            if(StallEXE)
+                StallEXE <= 0;
+            else
+                decode_state <= `MEM;
         end
         `MEM: begin
-            if (insn == `LOAD) begin
-                write_to_rd <= 1;
-                unique case (ris_funct3)
-                `LB: begin
-                    NewRDVal <= (a_ReadResult & 'h000000FF);
-                    NewRDVal[63:8] <= {56{a_ReadResult[7]}};
-                end
-                `LH: begin
-                    NewRDVal <= (a_ReadResult & 'h0000FFFF);
-                    NewRDVal[63:16] <= {48{a_ReadResult[15]}};
-                end
-                `LW:  begin
-                    NewRDVal <= (a_ReadResult & 64'hFFFFFFFF);
-                    NewRDVal[63:32] <= {32{a_ReadResult[31]}};
-                end
-                `LD: NewRDVal <= a_ReadResult;
-                `LBU: NewRDVal <= a_ReadResult & 'h000000FF;
-                `LHU: NewRDVal <= a_ReadResult & 'h0000FFFF;
-                `LWU: NewRDVal <= a_ReadResult & 64'hFFFFFFFF;
-                endcase
-            end
+            DoMemory();
             decode_state <= `WB;
         end
         `WB: begin
@@ -189,6 +180,7 @@ unique case (insn)
         `SW: a_WriteSize <= 32;
         `SD: a_WriteSize <= 64;
         endcase
+        InvalidateReservationSet();
     end
     `REG_IMM: begin  // Register immediate insn handling
         ExecuteRegImm();
@@ -209,10 +201,46 @@ unique case (insn)
         ExecuteCSR();
         // TODO: implemented when needed
     end
+    `ATOMIC: begin
+        ExecuteAtomic();
+    end
     `ifndef SYNTHESIS
     default: $finish(); // TODO: throw invalid insn exception
     `endif
 endcase
+endtask
+
+task DoMemory();
+    if (insn == `LOAD) begin
+        write_to_rd <= 1;
+        unique case (ris_funct3)
+        `LB: begin
+            NewRDVal[7:0] <= a_ReadResult[7:0];
+            NewRDVal[63:8] <= {56{a_ReadResult[7]}};
+        end
+        `LH: begin
+            NewRDVal[15:0] <= a_ReadResult[15:0];
+            NewRDVal[63:16] <= {48{a_ReadResult[15]}};
+        end
+        `LW:  begin
+            NewRDVal[31:0] <= a_ReadResult[31:0];
+            NewRDVal[63:32] <= {32{a_ReadResult[31]}};
+        end
+        `LD: NewRDVal <= a_ReadResult;
+        `LBU: NewRDVal <= a_ReadResult & 'h000000FF;
+        `LHU: NewRDVal <= a_ReadResult & 'h0000FFFF;
+        `LWU: NewRDVal <= a_ReadResult & 64'hFFFFFFFF;
+        endcase
+    end
+    if (ValidReservationSet) begin
+        write_to_rd <= 1;
+        if(ris_funct3 == `ATOMIC_WIDE) begin
+            NewRDVal[31:0] <= a_ReadResult[31:0];
+            NewRDVal[63:32] <= {32{a_ReadResult[31]}};
+        end
+        else if(ris_funct3 == `ATOMIC_DOUBLE)
+            NewRDVal <= a_ReadResult;
+    end
 endtask
 
 task ExecuteWideRegReg();
@@ -499,9 +527,169 @@ task automatic ExecuteCSR();
     SRC_DST_CSR = a_ToDecode[31:20];
     unique case (ris_funct3)
         `CSRRW: begin
-            
+            reg[`REGLEN:0] temp;
+            if (ris_rd != 0) begin
+                write_to_rd <= 1;
+                ReadCSR(SRC_DST_CSR, temp);
+                NewRDVal <= temp;
+            end
         end
     endcase
+endtask
+
+task ExecuteAtomic(); 
+    reg AQ;
+    reg RL;
+    
+    AQ = a_ToDecode[26];
+    RL = a_ToDecode[25];
+
+    if (ris_funct3 == `ATOMIC_WIDE) begin
+        case(a_ToDecode[31:27])
+        `LOAD_RESERVED: begin
+            a_WriteSize <= 0;
+            a_Address <= registers[ris_rs1];
+            ValidReservationSet <= 1;
+            reservation_set <= registers[ris_rs1];
+            CheckIsFourByteAligned(registers[ris_rs1]);
+        end
+        `STORE_CONDITIONAL: begin
+            write_to_rd <= 1;
+            if(ValidReservationSet && reservation_set == registers[ris_rs1]) begin
+                a_WriteSize <= 32;
+                a_Address <= reservation_set;
+                a_ToWrite <= registers[ris_rs2];
+                NewRDVal <= 0;
+            end else begin
+                NewRDVal <= 1;
+            end
+            InvalidateReservationSet();
+        end
+        default: ExecuteZAMMO_WIDE();
+        endcase
+    end else if (ris_funct7 == `ATOMIC_DOUBLE) begin
+        case(a_ToDecode[31:27])
+        `LOAD_RESERVED: begin
+            a_WriteSize <= 0;
+            a_Address <= registers[ris_rs1];
+            ValidReservationSet <= 1;
+            reservation_set <= registers[ris_rs1];
+            CheckIsFourByteAligned(registers[ris_rs1]);
+        end
+        `STORE_CONDITIONAL: begin
+            write_to_rd <= 1;
+            if(ValidReservationSet && reservation_set == registers[ris_rs1]) begin
+                a_WriteSize <= 64;
+                a_Address <= reservation_set;
+                a_ToWrite <= registers[ris_rs2];
+                NewRDVal <= 0;
+            end else begin
+                NewRDVal <= 1;
+            end
+            InvalidateReservationSet();
+        end
+        default: ExecuteZAMMO_DOUBLE(); 
+        endcase
+    end else begin
+        // TODO: report error
+    end
+         
+endtask
+
+`define SET_WRITE32(val) begin a_ToWrite[31:0] <= val[31:0];  a_ToWrite[63:32] <= {32{val[31]}}; end
+
+task ExecuteZAMMO_WIDE();
+if (AMO_stage == 0) begin
+    a_WriteSize <= 0;
+    a_Address <= registers[ris_rs1];
+    AMO_stage <= 1;
+    StallEXE <= 0;
+end else begin
+    write_to_rd <= 1;
+    NewRDVal <= a_ReadResult;
+    a_WriteSize <= 32;
+    case(a_ToDecode[31:27])
+        `AMOSWAP: 
+            `SET_WRITE32(registers[ris_rs2])
+        `AMOADD:
+            `SET_WRITE32({registers[ris_rs2] + a_ReadResult})
+        `AMOAND:
+            `SET_WRITE32({registers[ris_rs2] & a_ReadResult})
+        `AMOOR:
+            `SET_WRITE32({registers[ris_rs2] | a_ReadResult})
+        `AMOXOR:
+            `SET_WRITE32({registers[ris_rs2] ^ a_ReadResult})
+        `AMOMAX: 
+            if($signed(registers[ris_rs2]) > $signed(a_ReadResult))
+                `SET_WRITE32(registers[ris_rs2])
+            else
+                `SET_WRITE32(a_ReadResult)
+        `AMOMAXU:
+            if($unsigned(registers[ris_rs2]) > $unsigned(a_ReadResult))
+                `SET_WRITE32(registers[ris_rs2])
+            else
+                `SET_WRITE32(a_ReadResult)
+        `AMOMIN:
+            if($signed(registers[ris_rs2]) < $signed(a_ReadResult))
+                `SET_WRITE32(registers[ris_rs2])
+            else
+                `SET_WRITE32(a_ReadResult)
+        `AMOMINU:
+            if($unsigned(registers[ris_rs2]) < $unsigned(a_ReadResult))
+                `SET_WRITE32(registers[ris_rs2])
+            else
+                `SET_WRITE32(a_ReadResult)
+    endcase
+    AMO_stage <= 0;
+end
+endtask
+
+`define SET_WRITE64(val) a_ToWrite <= val;
+
+task ExecuteZAMMO_DOUBLE();
+if (AMO_stage == 0) begin
+    a_WriteSize <= 0;
+    a_Address <= registers[ris_rs1];
+    AMO_stage <= 1;
+    StallEXE <= 0;
+end else begin
+    write_to_rd <= 1;
+    NewRDVal <= a_ReadResult;
+    a_WriteSize <= 64;
+    case(a_ToDecode[31:27])
+        `AMOSWAP: 
+            `SET_WRITE64(registers[ris_rs2])
+        `AMOADD:
+            `SET_WRITE64({registers[ris_rs2] + a_ReadResult})
+        `AMOAND:
+            `SET_WRITE64({registers[ris_rs2] & a_ReadResult})
+        `AMOOR:
+            `SET_WRITE64({registers[ris_rs2] | a_ReadResult})
+        `AMOXOR:
+            `SET_WRITE64({registers[ris_rs2] ^ a_ReadResult})
+        `AMOMAX: 
+            if($signed(registers[ris_rs2]) > $signed(a_ReadResult))
+                `SET_WRITE64(registers[ris_rs2])
+            else
+                `SET_WRITE64(a_ReadResult)
+        `AMOMAXU:
+            if($unsigned(registers[ris_rs2]) > $unsigned(a_ReadResult))
+                `SET_WRITE64(registers[ris_rs2])
+            else
+                `SET_WRITE64(a_ReadResult)
+        `AMOMIN:
+            if($signed(registers[ris_rs2]) < $signed(a_ReadResult))
+                `SET_WRITE64(registers[ris_rs2])
+            else
+                `SET_WRITE64(a_ReadResult)
+        `AMOMINU:
+            if($unsigned(registers[ris_rs2]) < $unsigned(a_ReadResult))
+                `SET_WRITE64(registers[ris_rs2])
+            else
+                `SET_WRITE64(a_ReadResult)
+    endcase
+    AMO_stage <= 0;
+end
 endtask
 
 
@@ -522,6 +710,11 @@ begin
         // TODO: raise addr not aligned exception unless 16 bit insn are enabled
     end
 end
+endfunction
+
+function void InvalidateReservationSet();
+    ValidReservationSet <= 0;
+    reservation_set <= 0;
 endfunction
 
 
