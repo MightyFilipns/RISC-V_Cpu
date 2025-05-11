@@ -524,15 +524,59 @@ endtask
 
 task automatic ExecuteCSR();
     reg [11:0] SRC_DST_CSR;
+    reg [`REGLEN:0] rs1_extened = 0;
+    reg [`REGLEN:0] rs1_extened_inverted = 0;
+    reg[`REGLEN:0] temp;
+
+    rs1_extened[4:0] = ris_rs1;
+    rs1_extened_inverted[4:0] = ~ris_rs1;
     SRC_DST_CSR = a_ToDecode[31:20];
     unique case (ris_funct3)
         `CSRRW: begin
-            reg[`REGLEN:0] temp;
             if (ris_rd != 0) begin
                 write_to_rd <= 1;
-                ReadCSR(SRC_DST_CSR, temp);
                 NewRDVal <= temp;
-            end
+                ReadCSR(SRC_DST_CSR, temp);
+                WriteCSR(SRC_DST_CSR, registers[ris_rs1]);
+            end else
+                WriteCSR(SRC_DST_CSR, registers[ris_rs1]);
+        end
+        `CSRRS: begin
+            write_to_rd <= 1;
+            NewRDVal <= temp;
+            ReadCSR(SRC_DST_CSR, temp);
+            if(registers[ris_rs1] != 0)
+                WriteCSR(SRC_DST_CSR, registers[ris_rs1]);
+        end
+        `CSRRC: begin
+            write_to_rd <= 1;
+            NewRDVal <= temp;
+            ReadCSR(SRC_DST_CSR, temp);
+            if(registers[ris_rs1] != 0)
+                WriteCSR(SRC_DST_CSR, ~registers[ris_rs1]);
+        end
+        `CSRRWI: begin
+            if (ris_rd != 0) begin
+                write_to_rd <= 1;
+                NewRDVal <= temp;
+                ReadCSR(SRC_DST_CSR, temp);
+                WriteCSR(SRC_DST_CSR, rs1_extened);
+            end else
+                WriteCSR(SRC_DST_CSR, rs1_extened);
+        end
+        `CSRRSI: begin
+            write_to_rd <= 1;
+            NewRDVal <= temp;
+            ReadCSR(SRC_DST_CSR, temp);
+            if(ris_rs1 != 0)
+                WriteCSR(SRC_DST_CSR, rs1_extened);
+        end
+        `CSRRCI: begin
+            write_to_rd <= 1;
+            NewRDVal <= temp;
+            ReadCSR(SRC_DST_CSR, temp);
+            if(ris_rs1 != 0)
+                WriteCSR(SRC_DST_CSR, rs1_extened_inverted);
         end
     endcase
 endtask
