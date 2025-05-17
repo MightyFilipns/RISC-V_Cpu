@@ -9,6 +9,7 @@ module testcpu
 );
 `include "Defines.v"
 `include "ControlStatusRegisters.v"
+`include "FloatingPoint.v"
 
 `define XLEN 64
 `define REGLEN `XLEN - 1
@@ -203,6 +204,15 @@ unique case (insn)
     end
     `ATOMIC: begin
         ExecuteAtomic();
+    end
+    `OP_FP: begin
+        ExecuteFP_OP();
+    end
+    `LOAD_FP: begin 
+        ExecuteFP_LOAD();
+    end
+    `STORE_FP: begin
+        ExecuteFP_STORE();
     end
     `ifndef SYNTHESIS
     default: $finish(); // TODO: throw invalid insn exception
@@ -546,14 +556,14 @@ task automatic ExecuteCSR();
             NewRDVal <= temp;
             ReadCSR(SRC_DST_CSR, temp);
             if(registers[ris_rs1] != 0)
-                WriteCSR(SRC_DST_CSR, registers[ris_rs1]);
+                WriteCSR(SRC_DST_CSR, registers[ris_rs1] | temp);
         end
         `CSRRC: begin
             write_to_rd <= 1;
             NewRDVal <= temp;
             ReadCSR(SRC_DST_CSR, temp);
             if(registers[ris_rs1] != 0)
-                WriteCSR(SRC_DST_CSR, ~registers[ris_rs1]);
+                WriteCSR(SRC_DST_CSR, (~registers[ris_rs1]) | temp);
         end
         `CSRRWI: begin
             if (ris_rd != 0) begin
@@ -569,14 +579,14 @@ task automatic ExecuteCSR();
             NewRDVal <= temp;
             ReadCSR(SRC_DST_CSR, temp);
             if(ris_rs1 != 0)
-                WriteCSR(SRC_DST_CSR, rs1_extened);
+                WriteCSR(SRC_DST_CSR, rs1_extened | temp);
         end
         `CSRRCI: begin
             write_to_rd <= 1;
             NewRDVal <= temp;
             ReadCSR(SRC_DST_CSR, temp);
             if(ris_rs1 != 0)
-                WriteCSR(SRC_DST_CSR, rs1_extened_inverted);
+                WriteCSR(SRC_DST_CSR, rs1_extened_inverted | temp);
         end
     endcase
 endtask

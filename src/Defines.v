@@ -1,3 +1,6 @@
+`ifndef DEFINES_GUARD
+`define DEFINES_GUARD
+
 `define LUI 'b0110111
 `define AUIPC 'b0010111
 `define JAL 'b1101111
@@ -9,7 +12,16 @@
 `define REG_REG 'b0110011
 `define MISC_MEM 'b0001111
 `define SYSTEM 'b1110011
+
 `define ATOMIC 'b0101111
+
+`define LOAD_FP   'b0000111
+`define STORE_FP  'b0100111
+`define OP_FP     'b1010011
+`define FMADD     'b1000011
+`define FMSUB     'b1000111
+`define FNMSUB    'b1001011
+`define FNMADD    'b1001111
 
 // 64-bit
 `define WIDE_IMM_REG 'b0011011
@@ -90,3 +102,46 @@
 `define AMOMAX 'b10100
 `define AMOMINU 'b11000
 `define AMOMAXU 'b11100
+
+// Funct7 For F extension
+`define FADDS 0
+`define FSUBS 'b100
+`define FMULS 'b1000
+`define FDIVS 'b1100
+`define FSQRTS 'b0101100
+`define F_SIGN_INJ_S 'b10000
+`define FMIN_MAXS 'b10100
+`define FCVT_WS 'b1100000
+`define FMV_XW_FCLASS_S 'b1110000
+`define FCMP 'b1010000
+`define FCVT_SW 'b1101000
+`define FMV_WX 'b1111000
+
+// Funct3 for F extension
+// Sign injection insns
+`define SI_NORMAL 0
+`define SI_NEGATE 1
+`define SI_XOR 2
+
+// Min Max
+`define FMIN 0
+`define FMAX 1
+
+// Int -> FP
+`define FCVT_SIGNED 0
+`define FCVT_UNSIGNED 1
+
+// Comparsion FP
+`define FP_EQUAL 'b010
+`define FP_LESS_THAN 1
+`define FP_LESS_OR_EQUAL 0
+
+// Misc FP
+`define FMVXW 0
+`define FCLASS_S 1
+
+// 64F
+`define FCVT_S_L // INT64 -> FP
+`define FCVT_L_S // FP -> IN64
+
+`endif
