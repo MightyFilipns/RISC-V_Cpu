@@ -28,7 +28,7 @@ int main(int argc, char **argv)
 	// Tick the clock until we are done
 	int cycle = 1;
 
-    float fval = -1;
+    float fval = 1;
     float fval2 = -2;
 
 	tb->a_Clock = 0;

@@ -16,6 +16,8 @@ always @(posedge a_Clock) begin
     $display("Comparing %0X", f.ComapreVals(a_TestVal, a_TestVal2));
 
     $display("Greater than %0X", f.GreaterThan(a_TestVal, a_TestVal2));
+
+    $display("%0X - %0X - Sum: %0X", a_TestVal, a_TestVal2, f.AddFP(a_TestVal, a_TestVal2));
     $finish();
 end
 
