@@ -8,10 +8,12 @@ parameter MANTISA_W = 23;
 function static `FP_ARG AddFP;
 input `FP_ARG v1, v2;
 `FP_ARG temp_reg = 0;
-reg [MANTISA_W - 1 : 0] m1, m2, final_m;
+reg [MANTISA_W - 1 : 0] m1, m2;
+reg [MANTISA_W : 0] mantissa_with_implcit_bit = 0;
 reg [EXP_W - 1 : 0] exp_delta = 0, final_exp = 0;
 reg [MANTISA_W + 1 : 0] em1 = 0, em2 = 0; // em = extended mantissa
-reg carry = 0, implicit_bit = 0, out_sign = 0;
+reg carry = 0, out_sign = 0;
+integer i = 0;
 begin
     if(GreaterThan(AbsoluteValue(v2), AbsoluteValue(v1))) begin
         temp_reg = v1;
@@ -39,20 +41,24 @@ begin
 
     // $display("out_sign2: %0X - %0X - %0X", GetSign(v1), GetSign(v2), GetSign(v1) ~^ GetSign(v2));
 
-    {carry, implicit_bit, final_m} = GetSign(v1) ~^ GetSign(v2) ? em1 + em2 : em1 - em2;
+    {carry, mantissa_with_implcit_bit} = GetSign(v1) ~^ GetSign(v2) ? em1 + em2 : em1 - em2;
 
     // $display("After add: %0X, %0X, %0X, %0X, %0X", carry, implicit_bit, final_m, ~IsSubnormal(v1), ~IsSubnormal(v2));
 
     if(carry) begin
-        final_m = final_m >> 1;
+        mantissa_with_implcit_bit = mantissa_with_implcit_bit >> 1;
         final_exp = final_exp < ((2 ** EXP_W) - 1) ? final_exp + 1 : final_exp;
         // - SetOF(1);
         // SET overflow flag
     end
+    else if(!mantissa_with_implcit_bit[MANTISA_W]) begin
+        for(i = 0; mantissa_with_implcit_bit[MANTISA_W] != 1 && final_exp > 0; i = i + 1) begin
+            mantissa_with_implcit_bit = mantissa_with_implcit_bit << 1;
+            final_exp = final_exp - 1;
+        end
+    end
 
-    // for()
-
-    return {out_sign, final_exp, final_m};
+    return {out_sign, final_exp, mantissa_with_implcit_bit[MANTISA_W - 1 : 0]};
 end
 endfunction
 
