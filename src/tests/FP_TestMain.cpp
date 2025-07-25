@@ -6,6 +6,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <vector>
 //#include "Vtestcpu.h"
 //#include "verilated.h"
 #include "/home/Filip/.teroshdl/build/VFP_tb.h"
@@ -18,9 +19,31 @@ void ProcessFile(const char * str);
 void ProcessLine(const char * line, int i, string filename);
 float GetFloat(string s);
 
+enum Flags
+{
+	Inexact = 1,
+	Underflow = 2,
+	Overflow = 4,
+	DivZero = 8,
+	Invalid = 16
+};
+
+enum FP_Operation : unsigned char
+{
+	Addition,
+	Subtraction,
+	Multiplication,
+	Divison,
+	Squareroot,
+	FusedMultiplyAdd,
+	Remainder,
+};
+
 int cycle = 1;
 VFP_tb *tb;
 VerilatedVcdC *m_trace;
+int test_passed = 0;
+int tests_total = 0;
 
 union ieee754_float
 {
@@ -40,13 +63,11 @@ int main(int argc, char **argv)
 {
 	std::cout << "START\n";
 	
-	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Add-Shift.fptest";
+	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Add-Cancellation-And-Subnorm-Result.fptest"; //"/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Add-Shift.fptest";
 
 	Verilated::traceEverOn(true);
 	// Initialize Verilators variables
 	Verilated::commandArgs(argc, argv);
-
-
 
 	VFP_tb *a_tb = new VFP_tb;
 	tb = a_tb;
@@ -56,50 +77,37 @@ int main(int argc, char **argv)
 	m_trace->open("dump.vcd");
 
 	ProcessFile(fptest);
-
-	/*
-    VFP_tb *tb = new VFP_tb;
-    VerilatedVcdC	*m_trace;
-
-    m_trace = new VerilatedVcdC;
-	tb->trace(m_trace, 99);
-	m_trace->open("dump.vcd");
-
-	// Tick the clock until we are done
-	int cycle = 1;
-
-    float fval = 5;
-    float fval2 = -2;
-
-	tb->a_Clock = 0;
-    tb->a_TestVal = *(unsigned int *)&fval;
-    tb->a_TestVal2 = *(unsigned int *)&fval2;
-    // fval > fval2
-	while(!Verilated::gotFinish())
-	{
-		// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
-		tb->eval();
-        tb->a_Clock = tb->a_Clock == 0 ? 1 : 0;
-		m_trace->dump(cycle);
-		m_trace->flush();
-		cycle++;
-        if(cycle == 500)
-        {
-        	break;
-        }
-    }
-	m_trace->close();
-	m_trace = nullptr;*/
 }
 
-float DoSim(float num1, float num2, int rounding)
+int GetFlags(string f)
 {
-	// Tick the clock until we are done
-	
+	static const std::map<char, Flags> FlagMap
+	{
+		{'x', Inexact},
+		{'u', Underflow},
+		{'o', Overflow},
+		{'z', DivZero},
+		{'i', Invalid}
+	};
+	int ret = 0;
+	for(char flg : f)
+	{
+		const auto flg_res = FlagMap.find(flg);
+		if(flg_res == FlagMap.end())
+			printf("Invalid flag %s", flg);
+		else
+			ret |= flg_res->second;
+	}
+	return ret;
+}
+
+float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation op)
+{	
 	tb->a_Clock = 0;
     tb->a_TestVal = *(unsigned int *)&num1;
     tb->a_TestVal2 = *(unsigned int *)&num2;
 	tb->a_Rounding = rounding;
+	tb->a_Operation = op;
 
 	tb->eval();
 	tb->a_Clock = 1;
@@ -112,6 +120,7 @@ float DoSim(float num1, float num2, int rounding)
 	m_trace->flush();
 	cycle++;
 
+	*cpu_flags = tb->a_Flags;
 	return *(float *)&tb->a_OutVal;
 }
 
@@ -124,49 +133,73 @@ void ProcessFile(const char * str)
 	}
 	ifstream f(str);
 	std::string line;
-	int i = 0;
+	int i =0;
 	while(std::getline(f, line))
 	{
 		ProcessLine(line.c_str(), i, str);
 		i++;
 	}
+	double percent_passed = (test_passed / tests_total) * 100;
+	printf("Tests passed %d/%d (%.2f %%)", test_passed, tests_total, percent_passed);
 }
 
-void AddFP(stringstream & to_parse, int i, string filename, int a_rounding_mode)
+void HandleLine(stringstream & to_parse, int i, string filename, int a_rounding_mode, FP_Operation op)
 {
+	vector<float> numbers;
 	string num1;
+	int flags = 0;
+	tests_total++;
+	while(true)
+	{
+		getline(to_parse, num1, ' ');
+		if(num1.c_str()[0] != '-' && num1.c_str()[0] != '+')
+		{
+			// flags |= GetFlags(num1);
+			continue;
+		}
+		if(num1 == "->")
+			break;
+		numbers.push_back(GetFloat(num1));
+	}
+
 	getline(to_parse, num1, ' ');
-	float f1 = GetFloat(num1);
-	getline(to_parse, num1, ' ');
-	float f2 = GetFloat(num1);
-	getline(to_parse, num1, ' '); // skip the ->
-	getline(to_parse, num1, ' ');
-	float f3 = GetFloat(num1);
-	float cpu_val = DoSim(f1, f2, a_rounding_mode);
-	if(f3 != cpu_val)
+	float result = GetFloat(num1);
+
+	getline(to_parse, num1, ' '); // flags
+	flags |= GetFlags(num1);
+
+	int cpu_flags = 0;
+	float cpu_val = DoSim(numbers[0], numbers[1], a_rounding_mode, &cpu_flags, op);
+	if(result != cpu_val)
 	{
 		std::cout << "Mismatched values at " << i - 3 << " in file " << filename;
-		printf(" F1: %E F2: %E Expected f3: %E (%X) cpu_val: %E (%X) \n", f1, f2, f3, *(unsigned int*)&f3, cpu_val, *(unsigned int *)&cpu_val);
-		// std::cout << " F1: " << f1 << " F2: " << f2 << " Expected f3: " << f3 << " cpu_val: " << cpu_val << "\n";
+		printf(" F1: %E (%X) F2: %E (%X) Expected result: %E (%X) cpu_val: %E (%X) \n", numbers[0], *(unsigned int*)&numbers[0], numbers[1], *(unsigned int*)&numbers[1], result, *(unsigned int*)&result, cpu_val, *(unsigned int *)&cpu_val);
+	}
+	else if(flags != cpu_flags)
+	{
+		printf("Mismatched flags at %d in file %s Expected flags: %d Cpu_flags: %d\n", i - 3, filename.c_str(), flags, cpu_flags);
 	}
 	else
 	{
 		std::cout << "Success\n";
+		test_passed++;
 	}
+	return;
 }
 
 void ProcessLine(const char * line, int i, string filename)
 {
-	typedef void (*FP_Handler)(stringstream & to_parse, int i, string filename, int a_rounding_mode);
+	// typedef void (*FP_Handler)(stringstream & to_parse, int i, string filename, int a_rounding_mode);
 
 	if(strlen(line) == 0 || (line[0] != 'b' && line[0] != 'd'))
 		return;
 	// std::cout << line << std::endl;
 	stringstream ss(line);
 
-	static const std::map<std::string_view, FP_Handler> FuncMap =
+	static const std::map<std::string_view, FP_Operation> FuncMap =
 	{
-		{"+", &AddFP}
+		{"+", Addition},
+		{"-", Subtraction}
 	};
 
 	static const std::map<std::string_view, int> RoundingMap =
@@ -204,7 +237,8 @@ void ProcessLine(const char * line, int i, string filename)
 		}
 		else
 		{
-			(*res->second)(ss, i, filename.substr(filename.find_last_of('/') + 1, string::npos), rounding_mode);
+			printf("Operation: %s ", op.c_str());
+			HandleLine(ss, i, filename.substr(filename.find_last_of('/') + 1, string::npos), rounding_mode, res->second);
 		}
 	}
 }
