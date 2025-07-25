@@ -1,3 +1,4 @@
+`include "Defines.v"
 module FP_Comparer();
 parameter BIT_WIDTH = 32;
 parameter EXP_W = 8;
@@ -5,15 +6,24 @@ parameter MANTISA_W = 23;
 
 `define FP_ARG reg [BIT_WIDTH - 1 : 0]
 
+reg [2:0] rounding_mode = 0; 
+
+function static void SetRounding(input reg [2:0] a_round_mode);
+    rounding_mode <= a_round_mode;
+endfunction
+
 function static `FP_ARG AddFP;
 input `FP_ARG v1, v2;
 `FP_ARG temp_reg = 0;
 reg [MANTISA_W - 1 : 0] m1, m2;
 reg [MANTISA_W : 0] mantissa_with_implcit_bit = 0;
 reg [EXP_W - 1 : 0] exp_delta = 0, final_exp = 0;
-reg [MANTISA_W + 1 : 0] em1 = 0, em2 = 0; // em = extended mantissa
+reg [MANTISA_W + 4 : 0] em1 = 0, em2 = 0; // em = extended mantissa
 reg carry = 0, out_sign = 0;
 integer i = 0;
+integer i2 = 0;
+reg [2 : 0] GRS = 0;
+reg S = 0;
 begin
     if(GreaterThan(AbsoluteValue(v2), AbsoluteValue(v1))) begin
         temp_reg = v1;
@@ -21,19 +31,31 @@ begin
         v2 = temp_reg;
     end
     exp_delta = GetExp(v1) - GetExp(v2);
+
+    if(GetExp(v2) == 0 && exp_delta != 0)
+        exp_delta--;
+
     final_exp = GetExp(v1);
+
+    // $display("ED %d, %d , %d", exp_delta, $unsigned(GetExp(v1)), $unsigned(GetExp(v2)));
 
     m1 = GetMantissa(v1);
     m2 = GetMantissa(v2);
 
-    em1[MANTISA_W] = ~IsSubnormal(v1);
-    em2[MANTISA_W] = ~IsSubnormal(v2);
-    em1[MANTISA_W - 1 : 0] = m1;
-    em2[MANTISA_W - 1 : 0] = m2;
+    em1[MANTISA_W + 3] = ~IsSubnormal(v1);
+    em2[MANTISA_W + 3] = ~IsSubnormal(v2);
+    em1[MANTISA_W - 1 + 3 : 3] = m1;
+    em2[MANTISA_W - 1 + 3 : 3] = m2;
+
+    // $display("Start em1: %b, em2: %b", em1, em2);
+
+    for(i2 = 0; i < ({ {(32 - EXP_W){1'b0}}, exp_delta} - 3) && i < MANTISA_W + 4 ; i = i + 1)
+    begin
+        S |= em2[i];
+    end
 
     em2 = em2 >> exp_delta;
-
-   // $display("Before add: %0X, %0X", em1, em2);
+    em2[0] = S;
 
     out_sign = GreaterThan(AbsoluteValue(v2), AbsoluteValue(v1));
 
@@ -41,7 +63,7 @@ begin
 
     // $display("out_sign2: %0X - %0X - %0X", GetSign(v1), GetSign(v2), GetSign(v1) ~^ GetSign(v2));
 
-    {carry, mantissa_with_implcit_bit} = GetSign(v1) ~^ GetSign(v2) ? em1 + em2 : em1 - em2;
+    {carry, mantissa_with_implcit_bit, GRS} = GetSign(v1) ~^ GetSign(v2) ? em1 + em2 : em1 - em2;
 
     // $display("After add: %0X, %0X, %0X, %0X, %0X", carry, implicit_bit, final_m, ~IsSubnormal(v1), ~IsSubnormal(v2));
 
@@ -57,6 +79,21 @@ begin
             final_exp = final_exp - 1;
         end
     end
+
+   $display("GRS: %b, em1: %b, em2: %b", GRS, em1, em2);
+    unique case (rounding_mode)
+        `RM_TO_NEAREST_EVEN: begin
+            if(GRS > 4) begin
+                mantissa_with_implcit_bit++;
+            end else if(GRS == 4) begin
+                if(mantissa_with_implcit_bit[0])
+                begin
+                    mantissa_with_implcit_bit++;
+                    $display("Evening!!!");
+                end
+            end
+        end
+    endcase
 
     return {out_sign, final_exp, mantissa_with_implcit_bit[MANTISA_W - 1 : 0]};
 end

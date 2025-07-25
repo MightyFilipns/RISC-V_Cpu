@@ -144,4 +144,11 @@
 `define FCVT_S_L // INT64 -> FP
 `define FCVT_L_S // FP -> IN64
 
+// Rounding modes
+`define RM_TO_NEAREST_EVEN 0
+`define RM_TOWARDS_ZERO 1
+`define RM_ROUND_DOWN 'b010
+`define RM_ROUND_UP 'b011
+`define RM_TO_NEAREST_MAX_MAG 'b100
+
 `endif
