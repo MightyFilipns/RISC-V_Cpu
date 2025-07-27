@@ -1,8 +1,8 @@
-#include <stdlib.h>
+#include <cstdlib>
 #include <iostream>
 #include <fstream>
 #include <format>
-#include <stdio.h>
+#include <cstdio>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -63,7 +63,7 @@ int main(int argc, char **argv)
 {
 	std::cout << "START\n";
 	
-	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Add-Cancellation-And-Subnorm-Result.fptest"; //"/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Add-Shift.fptest";
+	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Rounding.fptest";
 
 	Verilated::traceEverOn(true);
 	// Initialize Verilators variables
@@ -94,7 +94,7 @@ int GetFlags(string f)
 	{
 		const auto flg_res = FlagMap.find(flg);
 		if(flg_res == FlagMap.end())
-			printf("Invalid flag %s", flg);
+			printf("Invalid flag %c", flg);
 		else
 			ret |= flg_res->second;
 	}
@@ -104,8 +104,8 @@ int GetFlags(string f)
 float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation op)
 {	
 	tb->a_Clock = 0;
-    tb->a_TestVal = *(unsigned int *)&num1;
-    tb->a_TestVal2 = *(unsigned int *)&num2;
+    tb->a_TestVal = *reinterpret_cast<unsigned int *>(&num1);
+    tb->a_TestVal2 = *reinterpret_cast<unsigned int *>(&num2);
 	tb->a_Rounding = rounding;
 	tb->a_Operation = op;
 
@@ -121,7 +121,7 @@ float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation 
 	cycle++;
 
 	*cpu_flags = tb->a_Flags;
-	return *(float *)&tb->a_OutVal;
+	return *reinterpret_cast<float *>(&tb->a_OutVal);
 }
 
 void ProcessFile(const char * str)
@@ -133,13 +133,13 @@ void ProcessFile(const char * str)
 	}
 	ifstream f(str);
 	std::string line;
-	int i =0;
+	int i = 1;
 	while(std::getline(f, line))
 	{
 		ProcessLine(line.c_str(), i, str);
 		i++;
 	}
-	double percent_passed = (test_passed / tests_total) * 100;
+	double percent_passed = (static_cast<float>(test_passed) / static_cast<float>(tests_total)) * 100;
 	printf("Tests passed %d/%d (%.2f %%)", test_passed, tests_total, percent_passed);
 }
 
@@ -149,10 +149,13 @@ void HandleLine(stringstream & to_parse, int i, string filename, int a_rounding_
 	string num1;
 	int flags = 0;
 	tests_total++;
+	// if (i == 485)
+	// 	__asm__ volatile("int $0x03");
 	while(true)
 	{
 		getline(to_parse, num1, ' ');
-		if(num1.c_str()[0] != '-' && num1.c_str()[0] != '+')
+		const auto s = num1.c_str();
+		if(s[0] != '-' && s[0] != '+' && s[0] != 'Q' && s[0] != 'S')
 		{
 			// flags |= GetFlags(num1);
 			continue;
@@ -163,34 +166,43 @@ void HandleLine(stringstream & to_parse, int i, string filename, int a_rounding_
 	}
 
 	getline(to_parse, num1, ' ');
-	float result = GetFloat(num1);
+	float result = 0;
+	if(num1 != "#")
+		result = GetFloat(num1);
+	else
+		result = numeric_limits<float>::quiet_NaN();
 
 	getline(to_parse, num1, ' '); // flags
 	flags |= GetFlags(num1);
 
 	int cpu_flags = 0;
 	float cpu_val = DoSim(numbers[0], numbers[1], a_rounding_mode, &cpu_flags, op);
-	if(result != cpu_val)
+	if(result != cpu_val ^ (std::isnan(result) && std::isnan(cpu_val)))
 	{
-		std::cout << "Mismatched values at " << i - 3 << " in file " << filename;
-		printf(" F1: %E (%X) F2: %E (%X) Expected result: %E (%X) cpu_val: %E (%X) \n", numbers[0], *(unsigned int*)&numbers[0], numbers[1], *(unsigned int*)&numbers[1], result, *(unsigned int*)&result, cpu_val, *(unsigned int *)&cpu_val);
+		std::cout << "Mismatched values at " << i << " in file " << filename;
+		printf(" F1: %E (%X) F2: %E (%X) Expected result: %E (%X) cpu_val: %E (%X) \n",
+			numbers[0],
+			*reinterpret_cast<unsigned int *>(&numbers[0]),
+			numbers[1],
+			*reinterpret_cast<unsigned int *>(&numbers[1]),
+			result,
+			*reinterpret_cast<unsigned int *>(&result),
+			cpu_val,
+			*reinterpret_cast<unsigned int *>(&cpu_val));
 	}
 	else if(flags != cpu_flags)
 	{
-		printf("Mismatched flags at %d in file %s Expected flags: %d Cpu_flags: %d\n", i - 3, filename.c_str(), flags, cpu_flags);
+		printf("Mismatched flags at %d in file %s Expected flags: %d Cpu_flags: %d\n", i, filename.c_str(), flags, cpu_flags);
 	}
 	else
 	{
 		std::cout << "Success\n";
 		test_passed++;
 	}
-	return;
 }
 
 void ProcessLine(const char * line, int i, string filename)
 {
-	// typedef void (*FP_Handler)(stringstream & to_parse, int i, string filename, int a_rounding_mode);
-
 	if(strlen(line) == 0 || (line[0] != 'b' && line[0] != 'd'))
 		return;
 	// std::cout << line << std::endl;
@@ -233,11 +245,11 @@ void ProcessLine(const char * line, int i, string filename)
 		
 		if (res == FuncMap.end())
 		{
-			printf("ERROR: unimplemented operation: %s\n", op.c_str());
+			// printf("ERROR: unimplemented operation: %s\n", op.c_str());
 		}
 		else
 		{
-			printf("Operation: %s ", op.c_str());
+			printf("Op: %s RM: %s ", op.c_str(), rounding.c_str());
 			HandleLine(ss, i, filename.substr(filename.find_last_of('/') + 1, string::npos), rounding_mode, res->second);
 		}
 	}
@@ -254,13 +266,29 @@ float GetFloat(string s)
 
 	// return f;
 	
-	if(s.size() == 0)
+	if(s.empty())
 	{
 		std::cout << "ERROR" << std::endl;
 		return 0;
 	}
 
-	int sign = s[0] == '+' ? 1 : -1;
+	const static map<string_view, float> SpecialValsMap
+	{
+		{"+Zero", 0.0f },
+		{"-Zero", -0.0f },
+		{"-Inf",  -numeric_limits<float>::infinity() },
+		{"+Inf",  numeric_limits<float>::infinity() },
+		{"Q",  numeric_limits<float>::quiet_NaN() },
+		{"S",  numeric_limits<float>::signaling_NaN() }
+	};
+
+	const auto res = SpecialValsMap.find(s);
+	if (res != SpecialValsMap.end())
+	{
+		return res->second;
+	}
+
+	// int sign = s[0] == '+' ? 1 : -1;
 	string hex = s.substr(3, s.find('P') - 3);
 	string exp = s.substr(s.find('P') + 1, 4);
 	int m =  stoi(hex, nullptr, 16);
@@ -268,7 +296,7 @@ float GetFloat(string s)
 
 	// std::cout << e << " -*- " << m << " -*- " << hex << std::endl;
 
-	ieee754_float fnl;
+	ieee754_float fnl{};
 	fnl.ieee.negative = s[0] == '-';
 	fnl.ieee.exponent = e;
 	fnl.ieee.mantissa = m;

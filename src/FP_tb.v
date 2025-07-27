@@ -57,3 +57,14 @@ begin
     FP_tb.a_Flags[0] |= val;
 end
 endfunction
+
+function void SetNV(reg val);
+begin
+    FP_tb.a_Flags[4] |= val;
+end
+endfunction
+function void SetOF(reg val);
+begin
+    FP_tb.a_Flags[2] = val;
+end
+endfunction
