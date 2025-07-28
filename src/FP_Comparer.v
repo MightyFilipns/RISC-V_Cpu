@@ -6,10 +6,10 @@ parameter MANTISA_W = 23;
 
 `define FP_ARG reg [BIT_WIDTH - 1 : 0]
 
-reg [2:0] rounding_mode = 0; 
+reg [2:0] rounding_mode = 0;
 
 function static void SetRounding(input reg [2:0] a_round_mode);
-    rounding_mode <= a_round_mode;
+    rounding_mode = a_round_mode;
 endfunction
 
 function static `FP_ARG AddFP;
@@ -28,10 +28,8 @@ reg did_swap = 0;
 begin
     did_swap = 0;
     if(IsNaN(v1) || IsNaN(v2)) begin
-        if(IsSignalingNaN(v1) || IsSignalingNaN(v2)) begin
+        if(IsSignalingNaN(v1) || IsSignalingNaN(v2))
             SetNV(1);
-            return GetSNAN();
-        end
         return GetQNAN();
     end
     if((IsNegativeInfinity(v1) && IsPositiveInfinity(v2)) || (IsNegativeInfinity(v2) && IsPositiveInfinity(v1)))
@@ -101,7 +99,7 @@ begin
 
     // $display("After add: %0X, %0X, %0X, %0X, %0X", carry, implicit_bit, final_m, ~IsSubnormal(v1), ~IsSubnormal(v2));
 
-    // $display("shift rez: %b, em1: %b, em2: %b", mantissa_with_implcit_bitGRS, em1, em2);
+    // $display("post rez: %b, em1: %b, em2: %b", mantissa_with_implcit_bitGRS, em1, em2);
 
     // $display("exp1: %d - %d", ~IsSubnormal(v1), !IsZero(v1));
 
@@ -111,9 +109,10 @@ begin
     if(mantissa_with_implcit_bitGRS[MANTISA_W + 4]) begin
         if(final_exp == (2 ** EXP_W) - 2) begin
             SetOF(1);
-            return {out_sign, {EXP_W{1'b1}}, {MANTISA_W{1'b0}} };
+            SetNX(1);
+            return HandleOverFlow(rounding_mode, out_sign);
         end
-        mantissa_with_implcit_bitGRS = mantissa_with_implcit_bitGRS >> 1;
+        mantissa_with_implcit_bitGRS = mantissa_with_implcit_bitGRS >> 1 | { {(MANTISA_W+4){1'b0}}, mantissa_with_implcit_bitGRS[0]};
         final_exp = final_exp < ((2 ** EXP_W) - 2) ? final_exp + 1 : final_exp;
     end
     else if(!mantissa_with_implcit_bitGRS[MANTISA_W + 3]) begin
@@ -125,7 +124,7 @@ begin
     end
 
     GRS = mantissa_with_implcit_bitGRS[2 : 0];
-    //$display("shift rez: %b, em1: %b, em2: %b did_swap: %d", mantissa_with_implcit_bitGRS, em1, em2, did_swap);
+    // $display("shift rez: %b, em1: %b, em2: %b did_swap: %d, RM: %d", mantissa_with_implcit_bitGRS, em1, em2, did_swap, rounding_mode);
     unique case (rounding_mode)
         `RM_TO_NEAREST_EVEN: begin
             if(GRS > 4) begin
@@ -139,8 +138,10 @@ begin
             // Do nothing
         end
         `RM_ROUND_UP: begin
+            // $display("GRS: %d - OS: %d ", GRS, out_sign);
             if(GRS != 0 && !out_sign) begin
                 mantissa_with_implcit_bitGRS[MANTISA_W + 4 : 3]++;
+                
             end
         end
         `RM_ROUND_DOWN: begin
@@ -153,12 +154,13 @@ begin
         default: $display("Rounding mode not implemented %d", rounding_mode);
     endcase
 
-    //$display("post round: rez: %b, em1: %b, em2: %b did_swap: %d", mantissa_with_implcit_bitGRS, em1, em2, did_swap);
+    // $display("post round: rez: %b, em1: %b, em2: %b did_swap: %d", mantissa_with_implcit_bitGRS, em1, em2, did_swap);
 
     if(mantissa_with_implcit_bitGRS[MANTISA_W + 4]) begin
         if(final_exp == (2 ** EXP_W) - 2) begin
             SetOF(1);
-            return {out_sign, {EXP_W{1'b1}}, {MANTISA_W{1'b0}} };
+            SetNX(1);
+            return HandleOverFlow(rounding_mode, out_sign);
         end
         mantissa_with_implcit_bitGRS = mantissa_with_implcit_bitGRS >> 1;
         final_exp = final_exp < ((2 ** EXP_W) - 2) ? final_exp + 1 : final_exp;
@@ -166,7 +168,6 @@ begin
 
     SetNX(GRS != 0);
 
-   //  
     return {out_sign, final_exp, mantissa_with_implcit_bitGRS[MANTISA_W - 1 + 3 : 3]};
 end
 endfunction
@@ -178,10 +179,35 @@ input `FP_ARG v1, v2;
 begin
     v2[BIT_WIDTH - 1] = ~v2[BIT_WIDTH - 1];
     ret = AddFP(v1, v2);
-    //if(GreaterThan(AbsoluteValue(v2), AbsoluteValue(v1)))
-        //ret[BIT_WIDTH - 1] = ~ret[BIT_WIDTH - 1];
     return ret;
 end
+endfunction
+
+function `FP_ARG HandleOverFlow(input reg [2:0] a_round_mode, reg sign);
+unique case (a_round_mode)
+    `RM_TO_NEAREST_EVEN: begin
+       return GetInfinity(sign);
+    end
+    `RM_TOWARDS_ZERO: begin
+        return GetLargestFiniteNumber(sign);
+    end
+    `RM_ROUND_UP: begin
+        if(!sign)
+            return GetInfinity(0);
+        else
+            return GetLargestFiniteNumber(1);
+    end
+    `RM_ROUND_DOWN: begin
+        if(sign)
+            return GetInfinity(1);
+        else
+            return GetLargestFiniteNumber(0);
+    end
+    `RM_TO_NEAREST_MAX_MAG: begin
+        return 0; // FIX
+    end
+    default: $display("Rounding mode not implemented %d", rounding_mode);
+endcase
 endfunction
 
 function `FP_ARG AbsoluteValue(`FP_ARG val);
@@ -221,12 +247,20 @@ function GreaterThan(`FP_ARG v1, `FP_ARG v2);
         return GetSign(v1) < GetSign(v2);
 endfunction
 
+function `FP_ARG GetInfinity(input reg sign);
+    return { sign, {EXP_W{1'b1}}, {(MANTISA_W){1'b0}} };
+endfunction
+
+function `FP_ARG GetLargestFiniteNumber(input reg sign);
+    return { sign, {(EXP_W - 1){1'b1}}, 1'b0, {(MANTISA_W){1'b1}} };
+endfunction
+
 function `FP_ARG GetSNAN();
-    return { 1'b0, {EXP_W{1'b1}}, {(MANTISA_W - 1){1'b1}}, 1'b0 };
+    return { 1'b0, {EXP_W{1'b1}},  2'b01, {(MANTISA_W - 2){1'b0}}};
 endfunction
 
 function `FP_ARG GetQNAN();
-    return { 1'b0, {EXP_W{1'b1}}, {(MANTISA_W ){1'b1}}};
+    return { 1'b0, {EXP_W{1'b1}}, 2'b10, {(MANTISA_W - 2){1'b0}}};
 endfunction
 
 function ShouldInvert(`FP_ARG v1, `FP_ARG v2);
@@ -250,7 +284,11 @@ function IsNaN(`FP_ARG v1);
 endfunction
 
 function IsSignalingNaN(`FP_ARG v1);
-    return (GetExp(v1) == (2 ** EXP_W) - 1) && (GetMantissa(v1) != 0) && !GetMantissa(v1)[0];
+    return (GetExp(v1) == (2 ** EXP_W) - 1) && (GetMantissa(v1) != 0) && !GetMantissa(v1)[MANTISA_W - 1];
+endfunction
+
+function IsQuietNaN(`FP_ARG v1);
+    return (GetExp(v1) == (2 ** EXP_W) - 1) && (GetMantissa(v1) != 0) && GetMantissa(v1)[MANTISA_W - 1];
 endfunction
 
 function IsInfinity(`FP_ARG v1);

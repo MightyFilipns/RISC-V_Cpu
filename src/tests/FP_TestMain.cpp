@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <fstream>
 #include <vector>
+#include <fenv.h>
+
 //#include "Vtestcpu.h"
 //#include "verilated.h"
 #include "/home/Filip/.teroshdl/build/VFP_tb.h"
@@ -45,6 +47,8 @@ VerilatedVcdC *m_trace;
 int test_passed = 0;
 int tests_total = 0;
 
+#define F_TO_I(arg1) *reinterpret_cast<uint32_t *>(&arg1)
+
 union ieee754_float
 {
     float f;
@@ -59,11 +63,30 @@ union ieee754_float
 };
 
 
+void show_fe_current_rounding_direction(void)
+{
+	printf("current rounding direction:  ");
+	switch (fegetround())
+	{
+		case FE_TONEAREST:  printf ("FE_TONEAREST");  break;
+		case FE_DOWNWARD:   printf ("FE_DOWNWARD");   break;
+		case FE_UPWARD:     printf ("FE_UPWARD");     break;
+		case FE_TOWARDZERO: printf ("FE_TOWARDZERO"); break;
+		default:            printf ("unknown");
+	};
+	printf("\n");
+}
+
 int main(int argc, char **argv)
 {
 	std::cout << "START\n";
-	
-	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Rounding.fptest";
+
+	show_fe_current_rounding_direction();
+	float f1 = -1e-45 /*GetFloat("+0.731A35P-126")*/, f2 = -3e-45;//GetFloat("-0.000D18P-126");
+
+	printf("F3: %E\n", f1 + f2);
+
+	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Underflow.fptest";
 
 	Verilated::traceEverOn(true);
 	// Initialize Verilators variables
@@ -249,6 +272,7 @@ void ProcessLine(const char * line, int i, string filename)
 		}
 		else
 		{
+			// printf("-----------------------------------------------------------------------------------------------------------------------------------------------\n");
 			printf("Op: %s RM: %s ", op.c_str(), rounding.c_str());
 			HandleLine(ss, i, filename.substr(filename.find_last_of('/') + 1, string::npos), rounding_mode, res->second);
 		}
