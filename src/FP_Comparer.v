@@ -183,6 +183,57 @@ begin
 end
 endfunction
 
+function static `FP_ARG MultiplyFP;
+input `FP_ARG v1, v2;
+reg out_sign = 0;
+reg [EXP_W - 1 : 0] out_exp = 0;
+reg Exp_Overflow = 0;
+reg [(2 * MANTISA_W) + 3 : 0] em1, em2, em_final = 0;
+reg S = 0;
+integer i = 0;
+begin
+    if((IsInfinity(v1) && IsZero(v2) || (IsInfinity(v2) && IsZero(v1)))) begin
+        SetNV(1);
+        return GetQNAN();
+    end
+    if(IsInfinity(v1) && IsFiniteNumberNonZero(v2))
+        return v1;
+    else if(IsInfinity(v2) && IsFiniteNumberNonZero(v1))
+        return v2;
+    else if(IsZero(v1) || IsZero(v2))
+        return 0;
+    out_sign = GetSign(v1) ^ GetSign(v2);
+    {Exp_Overflow, out_exp} = GetExp(v1) + GetExp(v2);
+    if(Exp_Overflow) begin
+        SetOF(1);
+        // HandleOverFlow
+    end
+
+
+    em1[(2 * MANTISA_W) + 3 : 0] = 0;
+    em2[(2 * MANTISA_W) + 3 : 0] = 0;
+    em1[MANTISA_W + 3] = ~IsSubnormal(v1) && !IsZero(v1);
+    em2[MANTISA_W + 3] = ~IsSubnormal(v2) && !IsZero(v2);
+    em1[MANTISA_W - 1 + 3 : 3] = GetMantissa(v1);
+    em2[MANTISA_W - 1 + 3 : 3] = GetMantissa(v2);
+    em1[2 : 0] = 0;
+    em2[2 : 0] = 0;
+
+    em_final = em1 * em2;
+
+    for(i = 0; |em_final[(2 * MANTISA_W) + 3 : MANTISA_W + 3 ] && i < 2 * MANTISA_W; i = i + 1) begin
+        S |= em_final[3];
+        em_final = em_final >> 1;
+    end
+    em_final[0] = S;
+    // Handle rounding
+end
+endfunction
+
+function IsFiniteNumberNonZero(`FP_ARG v1);
+    return !IsInfinity(v1) && !IsNaN(v1) && !IsZero(v1);
+endfunction
+
 function `FP_ARG HandleOverFlow(input reg [2:0] a_round_mode, reg sign);
 unique case (a_round_mode)
     `RM_TO_NEAREST_EVEN: begin
