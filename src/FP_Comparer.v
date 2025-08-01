@@ -5,6 +5,8 @@ parameter EXP_W = 8;
 parameter MANTISA_W = 23;
 
 `define FP_ARG reg [BIT_WIDTH - 1 : 0]
+`define EM_F em_final[(2 * MANTISA_W) - 1 : MANTISA_W ]
+
 
 reg [2:0] rounding_mode = 0;
 
@@ -183,50 +185,126 @@ begin
 end
 endfunction
 
+
 function static `FP_ARG MultiplyFP;
 input `FP_ARG v1, v2;
 reg out_sign = 0;
 reg [EXP_W - 1 : 0] out_exp = 0;
+reg [EXP_W : 0] exp_intermediate = 0;
 reg Exp_Overflow = 0;
-reg [(2 * MANTISA_W) + 3 : 0] em1, em2, em_final = 0;
+reg [(2 * MANTISA_W) : 0] em1, em2 = 0;
+reg [(2 * MANTISA_W) + 1 : 0] em_final = 0;
 reg S = 0;
+reg [2 : 0] GRS = 0;
 integer i = 0;
 begin
+    if(IsSignalingNaN(v1) || IsSignalingNaN(v2))
+        SetNV(1);
+    if(IsNaN(v1) || IsNaN(v2))
+        return GetQNAN();
     if((IsInfinity(v1) && IsZero(v2) || (IsInfinity(v2) && IsZero(v1)))) begin
         SetNV(1);
         return GetQNAN();
     end
-    if(IsInfinity(v1) && IsFiniteNumberNonZero(v2))
-        return v1;
-    else if(IsInfinity(v2) && IsFiniteNumberNonZero(v1))
-        return v2;
+    out_sign = GetSign(v1) ^ GetSign(v2);
+    if((IsInfinity(v1) && IsFiniteNumberNonZero(v2)) || (IsInfinity(v2) && IsFiniteNumberNonZero(v1)))
+        return GetInfinity(out_sign);
     else if(IsZero(v1) || IsZero(v2))
         return 0;
-    out_sign = GetSign(v1) ^ GetSign(v2);
-    {Exp_Overflow, out_exp} = GetExp(v1) + GetExp(v2);
+
+    exp_intermediate = ((IsSubnormal(v1) ? 1 : { 1'b0, GetExp(v1)}) + (IsSubnormal(v2) ? 1 : { 1'b0, GetExp(v2)}));
+    // $display("Exp_im %d" , exp_intermediate);
+    if(exp_intermediate < ((2 ** (EXP_W - 1)) - 1)) begin
+        SetUF(1);
+        return 0;
+    end
+    
+    {Exp_Overflow, out_exp} = exp_intermediate - ((2 ** (EXP_W - 1)) - 1);
     if(Exp_Overflow) begin
         SetOF(1);
-        // HandleOverFlow
+        return HandleOverFlow(rounding_mode, out_sign);
     end
 
 
-    em1[(2 * MANTISA_W) + 3 : 0] = 0;
-    em2[(2 * MANTISA_W) + 3 : 0] = 0;
-    em1[MANTISA_W + 3] = ~IsSubnormal(v1) && !IsZero(v1);
-    em2[MANTISA_W + 3] = ~IsSubnormal(v2) && !IsZero(v2);
-    em1[MANTISA_W - 1 + 3 : 3] = GetMantissa(v1);
-    em2[MANTISA_W - 1 + 3 : 3] = GetMantissa(v2);
-    em1[2 : 0] = 0;
-    em2[2 : 0] = 0;
+    em1[(2 * MANTISA_W) : 0] = 0;
+    em2[(2 * MANTISA_W) : 0] = 0;
+    em1[MANTISA_W] = ~IsSubnormal(v1) && !IsZero(v1);
+    em2[MANTISA_W] = ~IsSubnormal(v2) && !IsZero(v2);
+    em1[MANTISA_W - 1 : 0] = GetMantissa(v1);
+    em2[MANTISA_W - 1 : 0] = GetMantissa(v2);
+    // em1[2 : 0] = 0;
+    // em2[2 : 0] = 0;
 
-    em_final = em1 * em2;
+    em_final = 0;
 
-    for(i = 0; |em_final[(2 * MANTISA_W) + 3 : MANTISA_W + 3 ] && i < 2 * MANTISA_W; i = i + 1) begin
-        S |= em_final[3];
+    em_final[(2 * MANTISA_W) + 1 : 0] = em1 * em2;
+
+
+    S = |em_final[MANTISA_W - 3 : 0];
+
+    // em_final = em_final >> MANTISA_W;
+
+    $display("S: %b", S);
+
+    em_final[MANTISA_W - 3] = S;
+
+    if(em_final[(2 * MANTISA_W) + 1]) begin
+        //S = em_final[1];
         em_final = em_final >> 1;
+        em_final[MANTISA_W - 2] |= S;
+        // $display("COMPARE: %d - %d", out_exp, ((2 ** EXP_W) - 1));
+        if(out_exp < ((2 ** EXP_W) - 1)) begin
+            out_exp++;
+        end else begin
+            SetOF(1);
+            return HandleOverFlow(rounding_mode, out_sign);
+        end
     end
-    em_final[0] = S;
-    // Handle rounding
+
+    if(IsSubnormal(v1) || IsSubnormal(v2)) begin 
+        // left shift
+    end
+
+    // for(i = 0; |em_final[(2 * MANTISA_W) + 3 : MANTISA_W + 4 ] && i < 2 * MANTISA_W; i = i + 1) begin
+    //     S |= em_final[3];
+    //     em_final = em_final >> 1;
+    // end
+
+    $display("Exp: %d em: %b, em1: %b, em2: %b", out_exp, em_final, em1, em2);
+
+    GRS = em_final[MANTISA_W - 1 : MANTISA_W - 3];
+
+    $display("GRS: %d", GRS);
+    // $display("shift rez: %b, em1: %b, em2: %b did_swap: %d, RM: %d", mantissa_with_implcit_bitGRS, em1, em2, did_swap, rounding_mode);
+    unique case (rounding_mode)
+        `RM_TO_NEAREST_EVEN: begin
+            if(GRS > 4) begin
+                `EM_F++;
+            end else if(GRS == 4) begin
+                if(em_final[3])
+                    `EM_F++;
+            end
+        end
+        `RM_TOWARDS_ZERO: begin
+            // Do nothing
+        end
+        `RM_ROUND_UP: begin
+            // $display("GRS: %d - OS: %d ", GRS, out_sign);
+            if(GRS != 0 && !out_sign) begin
+                `EM_F++;
+            end
+        end
+        `RM_ROUND_DOWN: begin
+            if(GRS != 0 && out_sign)
+                `EM_F++;
+        end
+        `RM_TO_NEAREST_MAX_MAG: begin
+            
+        end
+        default: $display("Multiplication rounding mode not implemented %d", rounding_mode);
+    endcase
+
+    return {out_sign, out_exp, `EM_F};
 end
 endfunction
 

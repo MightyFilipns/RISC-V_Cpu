@@ -44,6 +44,7 @@ always @(posedge a_Clock) begin
     unique case(a_Operation)
         Addition: a_OutVal = f.AddFP(a_TestVal, a_TestVal2);
         Subtraction: a_OutVal = f.SubFP(a_TestVal, a_TestVal2);
+        Multiplication: a_OutVal = f.MultiplyFP(a_TestVal, a_TestVal2);
     endcase
 
     // $display("%0X - %0X - Sum: %0X", a_TestVal, a_TestVal2, a_OutVal);
@@ -55,6 +56,12 @@ endmodule
 function void SetNX(reg val);
 begin
     FP_tb.a_Flags[0] |= val;
+end
+endfunction
+
+function void SetUF(reg val);
+begin
+    FP_tb.a_Flags[1] |= val;
 end
 endfunction
 
