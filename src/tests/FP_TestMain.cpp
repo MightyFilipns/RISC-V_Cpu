@@ -82,11 +82,15 @@ int main(int argc, char **argv)
 	std::cout << "START\n";
 
 	show_fe_current_rounding_direction();
-	float f1 = -1e-45 /*GetFloat("+0.731A35P-126")*/, f2 = -3e-45;//GetFloat("-0.000D18P-126");
+	std::feclearexcept(FE_ALL_EXCEPT);
+	float f1 = -GetFloat("-0.000001P-126"), f2 = GetFloat("+1.009536P16");
+	cout << "Underflow: " << (fetestexcept(FE_UNDERFLOW) == FE_UNDERFLOW) << "\n";
 
-	printf("F3: %E\n", f1 + f2);
+	float f3 = f1 * f2;
 
-	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Underflow.fptest";
+	printf("F3: %E (%X)\n", f3, *reinterpret_cast<unsigned int *>(&f3));
+
+	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Basic-Types-Intermediate.fptest";
 
 	Verilated::traceEverOn(true);
 	// Initialize Verilators variables
@@ -174,13 +178,16 @@ void HandleLine(stringstream & to_parse, int i, string filename, int a_rounding_
 	tests_total++;
 	// if (i == 485)
 	// 	__asm__ volatile("int $0x03");
+
+	int trapped_flags = 0;
+
 	while(true)
 	{
 		getline(to_parse, num1, ' ');
 		const auto s = num1.c_str();
 		if(s[0] != '-' && s[0] != '+' && s[0] != 'Q' && s[0] != 'S')
 		{
-			// flags |= GetFlags(num1);
+			trapped_flags = GetFlags(num1);
 			continue;
 		}
 		if(num1 == "->")
@@ -233,8 +240,9 @@ void ProcessLine(const char * line, int i, string filename)
 
 	static const std::map<std::string_view, FP_Operation> FuncMap =
 	{
-		{"+", Addition},
-		{"-", Subtraction}
+		// {"+", Addition},
+		// {"-", Subtraction}
+		{"*", Multiplication}
 	};
 
 	static const std::map<std::string_view, int> RoundingMap =
@@ -273,7 +281,7 @@ void ProcessLine(const char * line, int i, string filename)
 		else
 		{
 			// printf("-----------------------------------------------------------------------------------------------------------------------------------------------\n");
-			printf("Op: %s RM: %s ", op.c_str(), rounding.c_str());
+			printf("Line: %d Op: %s RM: %s ", i, op.c_str(), rounding.c_str());
 			HandleLine(ss, i, filename.substr(filename.find_last_of('/') + 1, string::npos), rounding_mode, res->second);
 		}
 	}

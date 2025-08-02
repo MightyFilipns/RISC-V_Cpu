@@ -197,6 +197,7 @@ reg [(2 * MANTISA_W) + 1 : 0] em_final = 0;
 reg S = 0;
 reg [2 : 0] GRS = 0;
 integer i = 0;
+reg [EXP_W : 0] exp_shift = 0;
 begin
     if(IsSignalingNaN(v1) || IsSignalingNaN(v2))
         SetNV(1);
@@ -207,21 +208,37 @@ begin
         return GetQNAN();
     end
     out_sign = GetSign(v1) ^ GetSign(v2);
-    if((IsInfinity(v1) && IsFiniteNumberNonZero(v2)) || (IsInfinity(v2) && IsFiniteNumberNonZero(v1)))
+    if( (IsInfinity(v1) && IsFiniteNumberNonZero(v2))
+     || (IsInfinity(v2) && IsFiniteNumberNonZero(v1))
+     || (IsInfinity(v1) && IsInfinity(v2)))
         return GetInfinity(out_sign);
     else if(IsZero(v1) || IsZero(v2))
         return 0;
 
+    exp_shift = 0;
     exp_intermediate = ((IsSubnormal(v1) ? 1 : { 1'b0, GetExp(v1)}) + (IsSubnormal(v2) ? 1 : { 1'b0, GetExp(v2)}));
     // $display("Exp_im %d" , exp_intermediate);
     if(exp_intermediate < ((2 ** (EXP_W - 1)) - 1)) begin
+        if(exp_intermediate + MANTISA_W - 1 < ((2 ** (EXP_W - 1)) - 1)) begin
+            SetUF(1);
+            SetNX(1);
+            return 0;
+        end
+
+        exp_shift = ((2 ** (EXP_W - 1)) - 1) - exp_intermediate + 1;
+
         SetUF(1);
-        return 0;
+        SetNX(1);
+
+        exp_intermediate = (2 ** (EXP_W - 1)) - 1;
+
+        // $display("SPECIAL case %d ----- ", exp_shift);
     end
-    
+
     {Exp_Overflow, out_exp} = exp_intermediate - ((2 ** (EXP_W - 1)) - 1);
     if(Exp_Overflow) begin
         SetOF(1);
+        SetNX(1);
         return HandleOverFlow(rounding_mode, out_sign);
     end
 
@@ -239,14 +256,20 @@ begin
 
     em_final[(2 * MANTISA_W) + 1 : 0] = em1 * em2;
 
+    //$display("preshift: %b", em_final);
 
-    S = |em_final[MANTISA_W - 3 : 0];
+    if(exp_shift != 0) begin
+        //$display("EMF: %b ES: %d", em_final, exp_shift);
+        em_final = em_final >> exp_shift;
+    end
+
+    //$display("postshift: %b", em_final);
 
     // em_final = em_final >> MANTISA_W;
 
-    $display("S: %b", S);
 
-    em_final[MANTISA_W - 3] = S;
+
+    // $display("post_sticky: %b", em_final);
 
     if(em_final[(2 * MANTISA_W) + 1]) begin
         //S = em_final[1];
@@ -257,24 +280,30 @@ begin
             out_exp++;
         end else begin
             SetOF(1);
+            SetNX(1);
             return HandleOverFlow(rounding_mode, out_sign);
         end
     end
 
-    if(IsSubnormal(v1) || IsSubnormal(v2)) begin 
-        // left shift
+    if((IsSubnormal(v1) || IsSubnormal(v2)) && !em_final[2 * MANTISA_W]) begin
+        for(i = 0; !em_final[2 * MANTISA_W] && out_exp > 0; i = i + 1) begin
+            if(out_exp > 1)
+                em_final = em_final << 1;
+            out_exp--;
+        end
+        $display("SHIFTING left cond: %b", !em_final[2 * MANTISA_W] && |em_final[MANTISA_W - 1 : 0]);
     end
 
-    // for(i = 0; |em_final[(2 * MANTISA_W) + 3 : MANTISA_W + 4 ] && i < 2 * MANTISA_W; i = i + 1) begin
-    //     S |= em_final[3];
-    //     em_final = em_final >> 1;
-    // end
+    S = |em_final[MANTISA_W - 3 : 0];
+    $display("S: %b", S);
+    em_final[MANTISA_W - 3] = S;
 
-    $display("Exp: %d em: %b, em1: %b, em2: %b", out_exp, em_final, em1, em2);
+
+   // $display("Exp: %d em: %b, em1: %b, em2: %b", out_exp, em_final, em1, em2);
 
     GRS = em_final[MANTISA_W - 1 : MANTISA_W - 3];
 
-    $display("GRS: %d", GRS);
+    // $display("GRS: %d", GRS);
     // $display("shift rez: %b, em1: %b, em2: %b did_swap: %d, RM: %d", mantissa_with_implcit_bitGRS, em1, em2, did_swap, rounding_mode);
     unique case (rounding_mode)
         `RM_TO_NEAREST_EVEN: begin
@@ -303,6 +332,9 @@ begin
         end
         default: $display("Multiplication rounding mode not implemented %d", rounding_mode);
     endcase
+
+    SetUF(out_exp == 0 && GRS != 0);
+    SetNX(GRS != 0);
 
     return {out_sign, out_exp, `EM_F};
 end
