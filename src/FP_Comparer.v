@@ -218,20 +218,20 @@ begin
     exp_shift = 0;
     exp_intermediate = ((IsSubnormal(v1) ? 1 : { 1'b0, GetExp(v1)}) + (IsSubnormal(v2) ? 1 : { 1'b0, GetExp(v2)}));
     // $display("Exp_im %d" , exp_intermediate);
-    if(exp_intermediate < ((2 ** (EXP_W - 1)) - 1)) begin
-        if(exp_intermediate + MANTISA_W - 1 < ((2 ** (EXP_W - 1)) - 1)) begin
-            SetUF(1);
-            SetNX(1);
-            return 0;
+    if(exp_intermediate <= ((2 ** (EXP_W - 1)) - 1)) begin
+        $display("S CASE");
+        if(exp_intermediate + MANTISA_W < ((2 ** (EXP_W - 1)) - 1)) begin
+            // SetUF(1);
+            // SetNX(1);
+            // $display("ZERO!!!");
+            // return 0;
         end
-
         exp_shift = ((2 ** (EXP_W - 1)) - 1) - exp_intermediate + 1;
 
-        SetUF(1);
-        SetNX(1);
+        // SetUF(1);
+        // SetNX(1);
 
         exp_intermediate = (2 ** (EXP_W - 1)) - 1;
-
         // $display("SPECIAL case %d ----- ", exp_shift);
     end
 
@@ -256,11 +256,17 @@ begin
 
     em_final[(2 * MANTISA_W) + 1 : 0] = em1 * em2;
 
+    S = 0;
+    // S |= |em_final[MANTISA_W - 3 : 0];
     //$display("preshift: %b", em_final);
 
+    for(i = 0; i < ((2 * MANTISA_W) + 1) && !S ;i = i + 1) begin
+        S |= em_final[i];
+    end
+
     if(exp_shift != 0) begin
-        //$display("EMF: %b ES: %d", em_final, exp_shift);
         em_final = em_final >> exp_shift;
+        $display("EMF: %b ES: %d", em_final, exp_shift);
     end
 
     //$display("postshift: %b", em_final);
@@ -271,8 +277,10 @@ begin
 
     // $display("post_sticky: %b", em_final);
 
+    
+
     if(em_final[(2 * MANTISA_W) + 1]) begin
-        //S = em_final[1];
+        S = em_final[0];
         em_final = em_final >> 1;
         em_final[MANTISA_W - 2] |= S;
         // $display("COMPARE: %d - %d", out_exp, ((2 ** EXP_W) - 1));
@@ -294,23 +302,25 @@ begin
         $display("SHIFTING left cond: %b", !em_final[2 * MANTISA_W] && |em_final[MANTISA_W - 1 : 0]);
     end
 
-    S = |em_final[MANTISA_W - 3 : 0];
+    S |= |em_final[MANTISA_W - 3 : 0];
     $display("S: %b", S);
     em_final[MANTISA_W - 3] = S;
 
+    if(out_exp == 0 && em_final[2 * MANTISA_W])
+        out_exp++;
 
-   // $display("Exp: %d em: %b, em1: %b, em2: %b", out_exp, em_final, em1, em2);
+    $display("Exp: %d em: %b, em1: %b, em2: %b EM_F: %b", out_exp, em_final, em1, em2, `EM_F);
 
     GRS = em_final[MANTISA_W - 1 : MANTISA_W - 3];
 
-    // $display("GRS: %d", GRS);
+    $display("GRS: %d", GRS);
     // $display("shift rez: %b, em1: %b, em2: %b did_swap: %d, RM: %d", mantissa_with_implcit_bitGRS, em1, em2, did_swap, rounding_mode);
     unique case (rounding_mode)
         `RM_TO_NEAREST_EVEN: begin
             if(GRS > 4) begin
                 `EM_F++;
             end else if(GRS == 4) begin
-                if(em_final[3])
+                if(em_final[MANTISA_W])
                     `EM_F++;
             end
         end
