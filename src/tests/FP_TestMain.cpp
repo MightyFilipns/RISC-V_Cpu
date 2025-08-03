@@ -83,14 +83,14 @@ int main(int argc, char **argv)
 
 	show_fe_current_rounding_direction();
 	std::feclearexcept(FE_ALL_EXCEPT);
-	float f1 = -GetFloat("-0.000001P-126"), f2 = GetFloat("+1.009536P16");
+	float f1 = GetFloat("-1.1B2655P-113"), f2 = GetFloat("-1.3D868FP-28");
 	cout << "Underflow: " << (fetestexcept(FE_UNDERFLOW) == FE_UNDERFLOW) << "\n";
 
 	float f3 = f1 * f2;
 
 	printf("F3: %E (%X)\n", f3, *reinterpret_cast<unsigned int *>(&f3));
 
-	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Basic-Types-Intermediate.fptest";
+	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Corner-Rounding.fptest";
 
 	Verilated::traceEverOn(true);
 	// Initialize Verilators variables
