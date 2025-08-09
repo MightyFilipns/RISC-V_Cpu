@@ -38,8 +38,9 @@ enum FP_Operation : unsigned char
 	Divison,
 	Squareroot,
 	FusedMultiplyAdd,
-	Remainder,
 };
+
+float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation op);
 
 int cycle = 1;
 VFP_tb *tb;
@@ -83,14 +84,14 @@ int main(int argc, char **argv)
 
 	show_fe_current_rounding_direction();
 	std::feclearexcept(FE_ALL_EXCEPT);
-	float f1 = GetFloat("-1.1B2655P-113"), f2 = GetFloat("-1.3D868FP-28");
+	float f1 = GetFloat("-1.FFFFFFP-113"), f2 = GetFloat("-1.000001P-28");
 	cout << "Underflow: " << (fetestexcept(FE_UNDERFLOW) == FE_UNDERFLOW) << "\n";
 
-	float f3 = f1 * f2;
+	int f;
+	
+	
 
-	printf("F3: %E (%X)\n", f3, *reinterpret_cast<unsigned int *>(&f3));
-
-	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Corner-Rounding.fptest";
+	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Basic-Types-Inputs.fptest";
 
 	Verilated::traceEverOn(true);
 	// Initialize Verilators variables
@@ -102,6 +103,10 @@ int main(int argc, char **argv)
 	
 	tb->trace(m_trace, 99);
 	m_trace->open("dump.vcd");
+
+	// float f3 = DoSim(f2, f1, 0, &f, Divison);
+	// printf("F3: %E (%X)\n", f3, *reinterpret_cast<unsigned int *>(&f3));
+
 
 	ProcessFile(fptest);
 }
@@ -241,8 +246,9 @@ void ProcessLine(const char * line, int i, string filename)
 	static const std::map<std::string_view, FP_Operation> FuncMap =
 	{
 		// {"+", Addition},
-		// {"-", Subtraction}
-		{"*", Multiplication}
+		// {"-", Subtraction},
+		// {"*", Multiplication},
+		{"/", Divison}
 	};
 
 	static const std::map<std::string_view, int> RoundingMap =
