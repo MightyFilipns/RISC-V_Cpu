@@ -18,10 +18,22 @@ module FP_tb
     input reg [2:0] a_Rounding,
     input e_fp_op a_Operation,
     output reg[31:0] a_OutVal,
-    output reg[4:0] a_Flags
+    output reg[4:0] a_Flags,
+    inout reg a_done_signal
 );
 
+reg sqrt_enable = 0;
+
 FP_Comparer f();
+FP_SQRT fsq(
+    .clk(a_Clock),
+    .done(a_done_signal),
+    .value(a_TestVal),
+    .result(a_OutVal),
+    .enabled(sqrt_enable),
+    .flags(a_Flags)
+);
+
 always @(posedge a_Clock) begin
     /*
     $display("Num: %b", a_TestVal);
@@ -39,16 +51,19 @@ always @(posedge a_Clock) begin
     */
 
     f.SetRounding(a_Rounding);
-    a_Flags = 0;
+    //a_Flags = 0;
+    sqrt_enable = 0;
     unique case(a_Operation)
-        Addition: a_OutVal = f.AddFP(a_TestVal, a_TestVal2);
-        Subtraction: a_OutVal = f.SubFP(a_TestVal, a_TestVal2);
-        Multiplication: a_OutVal = f.MultiplyFP(a_TestVal, a_TestVal2);
-        Divison: a_OutVal = f.DivideFP(a_TestVal, a_TestVal2);
+        Addition: begin a_OutVal = f.AddFP(a_TestVal, a_TestVal2); a_done_signal = 1; end
+        Subtraction: begin a_OutVal = f.SubFP(a_TestVal, a_TestVal2); a_done_signal = 1; end
+        Multiplication: begin a_OutVal = f.MultiplyFP(a_TestVal, a_TestVal2); a_done_signal = 1; end
+        Divison: begin a_OutVal = f.DivideFP(a_TestVal, a_TestVal2); a_done_signal = 1; end
+        Squareroot: sqrt_enable = 1;
     endcase
 
     // $display("%0X - %0X - Sum: %0X", a_TestVal, a_TestVal2, a_OutVal);
     // $finish();
+   //  $display("Flags TB: %d\n", a_Flags);
 end
 
 endmodule
@@ -78,6 +93,6 @@ end
 endfunction
 function void SetOF(reg val);
 begin
-    FP_tb.a_Flags[2] = val;
+    FP_tb.a_Flags[2] |= val;
 end
 endfunction

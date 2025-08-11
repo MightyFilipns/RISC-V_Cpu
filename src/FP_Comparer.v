@@ -4,10 +4,9 @@ parameter BIT_WIDTH = 32;
 parameter EXP_W = 8;
 parameter MANTISA_W = 23;
 
-`define FP_ARG reg [BIT_WIDTH - 1 : 0]
 `define EM_F em_final[(2 * MANTISA_W) - 1 : MANTISA_W ]
 `define EM_F_ROUND em_final[(2 * MANTISA_W) + 1 : MANTISA_W ]
-`define EM_F_DIVIDE em3[MANTISA_W + 3 : 3]
+`define EM_F_DIVIDE em3[MANTISA_W + 3 + MANTISA_W : 3 + MANTISA_W]
 
 
 reg [2:0] rounding_mode = 0;
@@ -369,7 +368,7 @@ function static `FP_ARG DivideFP;
 input `FP_ARG v1, v2;
 reg out_sign;
 reg [EXP_W : 0] exp_intermediate = 0, ei2 = 0, ec1 = 0, ec2 = 0;
-reg [(2 * MANTISA_W) + 1 + 3 : 0] em1, em2, em3;
+reg [(3 * MANTISA_W) + 1 + 3 : 0] em1, em2, em3;
 reg S = 0;
 reg [2 : 0] GRS = 0;
 integer i = 0;
@@ -422,9 +421,9 @@ begin
     em1 = 0;
     em2 = 0;
     em3 = 0;
-    em1[2 * MANTISA_W + 3] = ~IsSubnormal(v1) && !IsZero(v1);
+    em1[3 * MANTISA_W + 3] = ~IsSubnormal(v1) && !IsZero(v1);
     em2[MANTISA_W] = ~IsSubnormal(v2) && !IsZero(v2);
-    em1[2 * MANTISA_W - 1 + 3 : MANTISA_W + 3] = GetMantissa(v1);
+    em1[3 * MANTISA_W - 1 + 3 : (2 * MANTISA_W) + 3] = GetMantissa(v1);
     em2[MANTISA_W - 1 : 0] = GetMantissa(v2);
 
     em3 = em1 / em2;
@@ -434,19 +433,19 @@ begin
     //S = |em3[MANTISA_W - 2 : 0];
 
     for(i = 3; i < ei2 && !S; i = i + 1) begin
-        S |= em3[i];
+        S |= em3[i + MANTISA_W];
     end
 
     em3 = em3 >> ei2;
     //S = |em3[MANTISA_W - 2 : 0];
     //em3[MANTISA_W - 2] = S;
 
-    em3[0] = S;
-
     $display("em3: %b", em3);
 
-    if(!em3[MANTISA_W + 3]) begin
-        for(i = 0; !em3[MANTISA_W + 3] && exp_intermediate[EXP_W - 1 : 0] > 0; i = i + 1) begin
+`define IMPLICIT_BIT_DIV (2 * MANTISA_W) + 3
+
+    if(!em3[`IMPLICIT_BIT_DIV]) begin
+        for(i = 0; !em3[`IMPLICIT_BIT_DIV] && exp_intermediate[EXP_W - 1 : 0] > 0; i = i + 1) begin
             if(exp_intermediate[EXP_W - 1 : 0] > 1)
                 em3 = em3 << 1;
             exp_intermediate[EXP_W - 1 : 0]--;
@@ -454,7 +453,11 @@ begin
         // $display("SHIFTING left cond: %b", !em_final[2 * MANTISA_W] && |em_final[MANTISA_W - 1 : 0]);
     end
 
-    GRS = em3[2 : 0];
+    S = |em3[MANTISA_W - 1 : 0];
+
+    em3[MANTISA_W] = S;
+
+    GRS = em3[2 + MANTISA_W : MANTISA_W];
 
     $display("em1: %b, em2: %b em3: %b GRS: %d ei2: %d", em1, em2, em3, GRS, ei2);
 
@@ -464,7 +467,7 @@ begin
                 `EM_F_DIVIDE++;
             end else if(GRS == 4) begin
                 // $display("round check %b", em_final[MANTISA_W]);
-                if(em3[3])
+                if(em3[3 + MANTISA_W])
                     `EM_F_DIVIDE++;
             end
         end
@@ -490,7 +493,7 @@ begin
     SetUF(exp_intermediate[EXP_W - 1 : 0] == 0 && GRS != 0);
     SetNX(GRS != 0);
 
-    return {out_sign, exp_intermediate[EXP_W - 1 : 0], em3[MANTISA_W - 1 + 3 : 3]};
+    return {out_sign, exp_intermediate[EXP_W - 1 : 0], em3[(2 * MANTISA_W) - 1 + 3 : 3 + MANTISA_W]};
 end
 endfunction
 
@@ -564,6 +567,13 @@ function GreaterThan(`FP_ARG v1, `FP_ARG v2);
             return (GetExp(v1) > GetExp(v2)) ^ ShouldInvert(v1 ,v2);
     end else
         return GetSign(v1) < GetSign(v2);
+endfunction
+
+function `FP_ARG FP_SQRT;
+input `FP_ARG value;
+begin
+
+end
 endfunction
 
 function `FP_ARG GetInfinity(input reg sign);

@@ -151,4 +151,15 @@
 `define RM_ROUND_UP 'b011
 `define RM_TO_NEAREST_MAX_MAG 'b100
 
+// Misc
+`define FP_ARG reg [BIT_WIDTH - 1 : 0]
+
+// FP flags indexes
+`define FP_FLG_NX 0
+`define FP_FLG_UF 1
+`define FP_FLG_OF 2
+`define FP_FLG_DZ 3
+`define FP_FLG_NV 4
+
+
 `endif

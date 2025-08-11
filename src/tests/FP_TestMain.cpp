@@ -78,18 +78,79 @@ void show_fe_current_rounding_direction(void)
 	printf("\n");
 }
 
+int64_t isqrt(int64_t n) {
+    assert(("sqrt input should be non-negative", n > 0));
+
+    // X_(n+1)
+    int64_t x = n;
+
+    // c_n
+    int64_t c = 0;
+
+    // d_n which starts at the highest power of four <= n
+    int64_t d = 1L << 62L; // The second-to-top bit is set.
+                         // Same as ((unsigned) INT32_MAX + 1) / 2.
+    while (d > n) {
+        d >>= 2L;
+    }
+
+	printf("C++ D: %lld\n", d);
+
+    // for dₙ … d₀
+    while (d != 0) {
+		printf("Cycle: %lld %lld %lld\n", x, c, d);
+        if (x >= c + d) {      // if X_(m+1) ≥ Y_m then a_m = 2^m
+            x -= c + d;        // X_m = X_(m+1) - Y_m
+            c = (c >> 1L) + d;  // c_(m-1) = c_m/2 + d_m (a_m is 2^m)
+        }
+        else {
+            c >>= 1;           // c_(m-1) = c_m/2      (aₘ is 0)
+        }
+        d >>= 2L;               // d_(m-1) = d_m/4
+    }
+    return c;                  // c_(-1)
+}
+
+int64_t squareRootMy(int64_t n, int64_t l)
+{
+    // Assuming the sqrt of n as n only
+    int64_t x = n;
+
+    // The closed guess will be stored in the root
+    int64_t root;
+
+    // To count the number of iterations
+    int64_t count = 0;
+
+    while (1) {
+        count++;
+
+        // Calculate more closed x
+        root = 0.5 * (x + (n / x));
+
+        // Check for closeness
+        if (abs(root - x) < l)
+            break;
+
+        // Update root
+        x = root;
+    }
+
+    return root;
+}
+
 int main(int argc, char **argv)
 {
 	std::cout << "START\n";
 
-	show_fe_current_rounding_direction();
-	std::feclearexcept(FE_ALL_EXCEPT);
-	float f1 = GetFloat("-1.FFFFFFP-113"), f2 = GetFloat("-1.000001P-28");
-	cout << "Underflow: " << (fetestexcept(FE_UNDERFLOW) == FE_UNDERFLOW) << "\n";
+	printf("SQRT val: %d\n", isqrt(0b011000000000000000000000000000000000000000000000));
 
-	int f;
-	
-	
+	// show_fe_current_rounding_direction();
+	// std::feclearexcept(FE_ALL_EXCEPT);
+	float f1 = 39, f2 = 0; //GetFloat("-1.000001P-28");
+	// cout << "Underflow: " << (fetestexcept(FE_UNDERFLOW) == FE_UNDERFLOW) << "\n";
+
+	int f = 0;
 
 	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Basic-Types-Inputs.fptest";
 
@@ -104,11 +165,13 @@ int main(int argc, char **argv)
 	tb->trace(m_trace, 99);
 	m_trace->open("dump.vcd");
 
-	// float f3 = DoSim(f2, f1, 0, &f, Divison);
-	// printf("F3: %E (%X)\n", f3, *reinterpret_cast<unsigned int *>(&f3));
-
+	float f3 = DoSim(f1, f2, 0, &f, Squareroot);
+	printf("F3: %E (%X)\n", f3, *reinterpret_cast<unsigned int *>(&f3));
 
 	ProcessFile(fptest);
+
+	m_trace->close();
+	m_trace = nullptr;
 }
 
 int GetFlags(string f)
@@ -140,17 +203,21 @@ float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation 
     tb->a_TestVal2 = *reinterpret_cast<unsigned int *>(&num2);
 	tb->a_Rounding = rounding;
 	tb->a_Operation = op;
+	tb->a_done_signal = 0;
 
-	tb->eval();
-	tb->a_Clock = 1;
-	tb->eval();
+
+	while (!tb->a_done_signal)
+	{
+		tb->eval();
+		tb->a_Clock = ~tb->a_Clock;
+		m_trace->dump(cycle);
+		m_trace->flush();
+		cycle++;
+	}
+
 
 	// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
 	// tb->a_Clock = tb->a_Clock == 0 ? 1 : 0;
-
-	m_trace->dump(cycle);
-	m_trace->flush();
-	cycle++;
 
 	*cpu_flags = tb->a_Flags;
 	return *reinterpret_cast<float *>(&tb->a_OutVal);
@@ -177,7 +244,7 @@ void ProcessFile(const char * str)
 
 void HandleLine(stringstream & to_parse, int i, string filename, int a_rounding_mode, FP_Operation op)
 {
-	vector<float> numbers;
+	vector<float> numbers {};
 	string num1;
 	int flags = 0;
 	tests_total++;
@@ -211,19 +278,34 @@ void HandleLine(stringstream & to_parse, int i, string filename, int a_rounding_
 	flags |= GetFlags(num1);
 
 	int cpu_flags = 0;
-	float cpu_val = DoSim(numbers[0], numbers[1], a_rounding_mode, &cpu_flags, op);
-	if(result != cpu_val ^ (std::isnan(result) && std::isnan(cpu_val)))
+	float fnum1 = numbers[0];
+	float fnum2 = numbers.size() >= 2 ? numbers[1] : 0;
+
+	float cpu_val = DoSim(fnum1, fnum2, a_rounding_mode, &cpu_flags, op);
+	if((result != cpu_val) ^ (std::isnan(result) && std::isnan(cpu_val)))
 	{
 		std::cout << "Mismatched values at " << i << " in file " << filename;
-		printf(" F1: %E (%X) F2: %E (%X) Expected result: %E (%X) cpu_val: %E (%X) \n",
-			numbers[0],
-			*reinterpret_cast<unsigned int *>(&numbers[0]),
-			numbers[1],
-			*reinterpret_cast<unsigned int *>(&numbers[1]),
-			result,
-			*reinterpret_cast<unsigned int *>(&result),
-			cpu_val,
-			*reinterpret_cast<unsigned int *>(&cpu_val));
+		for (float number : numbers)
+		{
+			printf(" F: %E (%X)", number, *reinterpret_cast<unsigned int *>(&number));
+		}
+
+
+		printf(" Expected result: %E (%X) cpu_val: %E (%X) \n",
+					result,
+					*reinterpret_cast<unsigned int *>(&result),
+					cpu_val,
+					*reinterpret_cast<unsigned int *>(&cpu_val));
+
+		// printf(" F1: %E (%X) F2: %E (%X) Expected result: %E (%X) cpu_val: %E (%X) \n",
+		// 	numbers[0],
+		// 	*reinterpret_cast<unsigned int *>(&fnum1),
+		// 	fnum2,
+		// 	*reinterpret_cast<unsigned int *>(&fnum2),
+		// 	result,
+		// 	*reinterpret_cast<unsigned int *>(&result),
+		// 	cpu_val,
+		// 	*reinterpret_cast<unsigned int *>(&cpu_val));
 	}
 	else if(flags != cpu_flags)
 	{
@@ -248,7 +330,8 @@ void ProcessLine(const char * line, int i, string filename)
 		// {"+", Addition},
 		// {"-", Subtraction},
 		// {"*", Multiplication},
-		{"/", Divison}
+		// {"/", Divison},
+		{"V", Squareroot}
 	};
 
 	static const std::map<std::string_view, int> RoundingMap =
