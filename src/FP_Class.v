@@ -7,63 +7,63 @@ parameter MANTISA_W = 23;
 localparam BIT_WIDTH = EXP_W + MANTISA_W + 1;
 input `FP_ARG value;
 
-function `FP_ARG GetInfinity();
-    return { GetSign(), {EXP_W{1'b1}}, {(MANTISA_W){1'b0}} };
+function static `FP_ARG GetInfinity(input reg sign);
+    return {sign, {EXP_W{1'b1}}, {(MANTISA_W){1'b0}} };
 endfunction
 
-function `FP_ARG GetLargestFiniteNumber();
-    return { GetSign(), {(EXP_W - 1){1'b1}}, 1'b0, {(MANTISA_W){1'b1}} };
+function static `FP_ARG GetLargestFiniteNumber(input reg sign);
+    return { sign, {(EXP_W - 1){1'b1}}, 1'b0, {(MANTISA_W){1'b1}} };
 endfunction
 
-function `FP_ARG GetSNAN();
+function static `FP_ARG GetSNAN();
     return { 1'b0, {EXP_W{1'b1}},  2'b01, {(MANTISA_W - 2){1'b0}}};
 endfunction
 
-function `FP_ARG GetQNAN();
+function static `FP_ARG GetQNAN();
     return { 1'b0, {EXP_W{1'b1}}, 2'b10, {(MANTISA_W - 2){1'b0}}};
 endfunction
 
-function GetSign();
+function automatic GetSign();
     return value[BIT_WIDTH - 1];
 endfunction
 
-function [EXP_W - 1 : 0] GetExp();
+function automatic [EXP_W - 1 : 0] GetExp();
     return value[MANTISA_W + EXP_W - 1 : MANTISA_W];
 endfunction
 
-function [MANTISA_W - 1 : 0] GetMantissa();
+function automatic [MANTISA_W - 1 : 0] GetMantissa();
     return value[MANTISA_W - 1 : 0];
 endfunction
 
-function IsNaN();
+function automatic IsNaN();
     return (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() != 0);
 endfunction
 
-function IsSignalingNaN();
+function automatic IsSignalingNaN();
     return (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() != 0) && !GetMantissa()[MANTISA_W - 1];
 endfunction
 
-function IsQuietNaN();
+function automatic IsQuietNaN();
     return (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() != 0) && GetMantissa()[MANTISA_W - 1];
 endfunction
 
-function IsInfinity();
+function automatic IsInfinity();
     return (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() == 0);
 endfunction
 
-function IsPositiveInfinity();
+function automatic IsPositiveInfinity();
     return (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() == 0) && (GetSign() == 0);
 endfunction
 
-function IsNegativeInfinity();
+function automatic IsNegativeInfinity();
     return (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() == 0) && (GetSign() == 1);
 endfunction
 
-function IsSubnormal();
+function automatic IsSubnormal();
     return (GetExp() == 0) && (GetMantissa() != 0);
 endfunction
 
-function IsZero();
+function automatic IsZero();
     return (GetExp() == 0) && (GetMantissa() == 0);
 endfunction
 

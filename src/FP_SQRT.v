@@ -39,7 +39,7 @@ if(enabled) begin
     em1[MANTISA_W] = ~vCls.IsSubnormal() && !vCls.IsZero();
     exp_intermediate = $signed({ 1'b0, vCls.GetExp()}) - E_BIAS;
     
-    $display("EM1: %b preEI: %d Exp: %d Bias: %d", em1, exp_intermediate, vCls.GetExp(), E_BIAS);
+    // $display("EM1: %b preEI: %d Exp: %d Bias: %d", em1, exp_intermediate, vCls.GetExp(), E_BIAS);
     if(exp_intermediate[0]) begin
         em1 = em1 << 1;
     end
@@ -51,17 +51,17 @@ if(enabled) begin
 
     em1 = em1 << MANTISA_W;
 
-    $display("C1: %b C2: %b C3: %b D: %b EM1: %b", d > em1, d != 0, i < MANTISA_W, d, em1);
+    // $display("C1: %b C2: %b C3: %b D: %b EM1: %b", d > em1, d != 0, i < MANTISA_W, d, em1);
     for(i = 0; d > em1 && d != 0 && i < MANTISA_W; i = i + 1) begin
         d = d >> 2;
-        $display("SHIFTING D");
+        // $display("SHIFTING D");
     end
 
-    $display("SQRT D: %b" , d);
+    // $display("SQRT D: %b" , d);
 
 
     for(i = 0; d != 0 && i < 100; i = i + 1) begin
-        $display("Vcycle: %d, %d, %d", em1, c, d);
+        // $display("Vcycle: %d, %d, %d", em1, c, d);
         if(em1 >= c + d) begin
             em1 -= c + d;
             c = (c >> 1) + d;
@@ -71,7 +71,7 @@ if(enabled) begin
         d = d >> 2;
     end
 
-    $display("SQRT rez: %b, EI: %d", c, exp_intermediate);
+    // $display("SQRT rez: %b, EI: %d", c, exp_intermediate);
 
     result = {1'b0, {exp_intermediate + E_BIAS}[EXP_W - 1 : 0] , c[MANTISA_W - 1 : 0]};
     done = 1;
