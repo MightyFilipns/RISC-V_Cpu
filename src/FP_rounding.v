@@ -1,5 +1,8 @@
 `include "Defines.v"
-module FP_rounding(clk, enable, value, out_value, rounding_mode, GRS, done);
+`include "FP_Class.v"
+`ifndef FP_ROUNDING_GUARD
+`define FP_ROUNDING_GUARD
+module FP_rounding(clk, enable, value, out_value, rounding_mode, GRS, done, flags);
 parameter EXP_W = 8;
 parameter MANTISA_W = 23;
 parameter BIT_WIDTH = 32;
@@ -10,6 +13,7 @@ input reg[2 : 0] rounding_mode, GRS;
 input `FP_ARG value;
 output reg done = 0;
 output `FP_ARG out_value;
+output reg [4 : 0] flags;
 
 reg [MANTISA_W + 1 : 0] mantissa = 0;
 reg [EXP_W - 1 : 0] exp = 0;
@@ -22,7 +26,7 @@ wire[MANTISA_W - 1 : 0] final_mantissa;
 assign vsign = vCls.GetSign();
 assign final_mantissa = mantissa[MANTISA_W - 1 : 0];
 
-typedef enum bit[2 : 0]
+typedef enum bit[1 : 0]
 {
     SetVars,
     Round,
@@ -36,7 +40,7 @@ if(enable) begin
     unique case (state)
     SetVars: begin
         // NaN and Infinites can't be rounded in any way
-        // If GRS is zero not rounding will happen
+        // If GRS is zero no rounding can happen
         if(vCls.IsNaN() || vCls.IsInfinity() || GRS == 0) begin
             done <= 1;
             out_value <= value;
@@ -47,6 +51,7 @@ if(enable) begin
             state <= Round;
             done <= 0;
         end
+        flags[`FP_FLG_NX] <= GRS != 0;
     end
     Round: begin
     unique case (rounding_mode)
@@ -80,8 +85,10 @@ if(enable) begin
     CheckOverflow: begin
         if(mantissa[MANTISA_W + 1]) // Has carry?
         begin
-            if(exp == MAX_FINITE_EXP) begin
-                out_value <= HandleOverFlow(rounding_mode, vsign); // TODO: proper overflow
+            if(exp == MAX_FINITE_EXP) begin begin
+                out_value <= HandleOverFlow(rounding_mode, vsign);
+                flags[`FP_FLG_OF] <= 1;
+            end
             end else if(exp >= 1)
                 out_value <= {vsign, exp + 1'b1, {mantissa >> 1}[MANTISA_W - 1 : 0]};
             else // exp == 0
@@ -133,3 +140,5 @@ function `FP_ARG GetLargestFiniteNumber(input reg sign);
 endfunction
 
 endmodule
+
+`endif

@@ -19,7 +19,7 @@ module FP_tb
     input e_fp_op a_Operation,
     output reg[31:0] a_OutVal,
     output reg[4:0] a_Flags,
-    inout reg a_done_signal
+    output reg a_done_signal
 );
 
 reg sqrt_enable = 0;
@@ -31,8 +31,14 @@ FP_SQRT fsq(
     .value(a_TestVal),
     .result(a_OutVal),
     .enabled(sqrt_enable),
-    .flags(a_Flags)
+    .flags(a_Flags),
+    .rounding_mode(a_Rounding)
 );
+
+// initial begin
+//     $dumpfile("dump.vcd");
+//     $dumpvars (0);
+// end
 
 always @(posedge a_Clock) begin
     /*
@@ -50,14 +56,14 @@ always @(posedge a_Clock) begin
     $display("Greater than %0X", f.GreaterThan(a_TestVal, a_TestVal2));
     */
 
-    f.SetRounding(a_Rounding);
+    // f.SetRounding(a_Rounding);
     //a_Flags = 0;
-    sqrt_enable = 0;
+    // sqrt_enable = 0;
     unique case(a_Operation)
-        Addition: begin a_OutVal = f.AddFP(a_TestVal, a_TestVal2); a_done_signal = 1; end
-        Subtraction: begin a_OutVal = f.SubFP(a_TestVal, a_TestVal2); a_done_signal = 1; end
-        Multiplication: begin a_OutVal = f.MultiplyFP(a_TestVal, a_TestVal2); a_done_signal = 1; end
-        Divison: begin a_OutVal = f.DivideFP(a_TestVal, a_TestVal2); a_done_signal = 1; end
+        Addition: begin a_OutVal = f.AddFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
+        Subtraction: begin a_OutVal = f.SubFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
+        Multiplication: begin a_OutVal = f.MultiplyFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
+        Divison: begin a_OutVal = f.DivideFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
         Squareroot: sqrt_enable = 1;
     endcase
 

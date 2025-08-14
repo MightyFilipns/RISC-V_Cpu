@@ -42,7 +42,7 @@ enum FP_Operation : unsigned char
 
 float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation op);
 
-int cycle = 1;
+int cycle = 0;
 VFP_tb *tb;
 VerilatedVcdC *m_trace;
 int test_passed = 0;
@@ -98,7 +98,7 @@ int64_t isqrt(int64_t n) {
 
     // for dₙ … d₀
     while (d != 0) {
-		printf("Cycle: %lld %lld %lld\n", x, c, d);
+		// printf("Cycle: %lld %lld %lld\n", x, c, d);
         if (x >= c + d) {      // if X_(m+1) ≥ Y_m then a_m = 2^m
             x -= c + d;        // X_m = X_(m+1) - Y_m
             c = (c >> 1L) + d;  // c_(m-1) = c_m/2 + d_m (a_m is 2^m)
@@ -147,7 +147,7 @@ int main(int argc, char **argv)
 
 	// show_fe_current_rounding_direction();
 	// std::feclearexcept(FE_ALL_EXCEPT);
-	float f1 = 39, f2 = 0; //GetFloat("-1.000001P-28");
+	float f1 = 1, f2 = 0; //GetFloat("-1.000001P-28");
 	// cout << "Underflow: " << (fetestexcept(FE_UNDERFLOW) == FE_UNDERFLOW) << "\n";
 
 	int f = 0;
@@ -198,7 +198,6 @@ int GetFlags(string f)
 
 float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation op)
 {	
-	tb->a_Clock = 0;
     tb->a_TestVal = *reinterpret_cast<unsigned int *>(&num1);
     tb->a_TestVal2 = *reinterpret_cast<unsigned int *>(&num2);
 	tb->a_Rounding = rounding;
@@ -206,14 +205,21 @@ float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation 
 	tb->a_done_signal = 0;
 
 
-	while (!tb->a_done_signal)
+	do
 	{
 		tb->eval();
-		tb->a_Clock = ~tb->a_Clock;
+		tb->a_Clock = tb->a_Clock == 0 ? 1 : 0;
+		// printf("Dumping at cycle %d", cycle);
 		m_trace->dump(cycle);
 		m_trace->flush();
 		cycle++;
-	}
+
+		if(cycle > 10000)
+		{
+			exit(1);
+		}
+	} while (!tb->a_done_signal);
+
 
 
 	// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
