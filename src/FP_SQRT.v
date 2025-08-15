@@ -112,6 +112,7 @@ if(enabled) begin
             end
             d = d >> 2;
         end
+        c[0] = em1 != 0;
         calc_state <= SetSQRTResult;
     end
     SetSQRTResult: begin
