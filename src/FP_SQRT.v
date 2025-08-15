@@ -18,6 +18,10 @@ reg signed [EXP_W : 0] exp_intermediate = 0;
 reg [63 : 0] em1 = 0, d = 0, c = 0;
 integer i = 0;
 
+wire [2 : 0] GRS;
+
+assign GRS = c[2 : 0];
+
 reg rnd_enbl = 0, rnd_done = 0;
 `FP_ARG inter_res = 0;
 
@@ -31,7 +35,7 @@ FP_rounding #(EXP_W, MANTISA_W) rounding_mod
     .rounding_mode(rounding_mode),
     .flags(flags),
     .done(rnd_done),
-    .GRS(0)
+    .GRS(GRS)
 );
 
 typedef enum bit[2 : 0]
@@ -41,7 +45,8 @@ typedef enum bit[2 : 0]
     SubnormalFix,
     FixEM,
     CalcSQRT,
-    SetSQRTResult
+    SetSQRTResult,
+    SQRTRound
 }  FPSQRT_e;
 
 FPSQRT_e calc_state = SpecialValuesCheck;
@@ -71,13 +76,13 @@ if(enabled) begin
     Shift_EM_and_D: begin
         d = 1 << 62;
         c = 0;
-        em1[MANTISA_W - 1 : 0] = vCls.GetMantissa();
-        em1[MANTISA_W] = ~vCls.IsSubnormal() && !vCls.IsZero();
+        em1[MANTISA_W - 1 + 3 : 0 + 3] = vCls.GetMantissa();
+        em1[IMPLICIT_BIT] = ~vCls.IsSubnormal() && !vCls.IsZero();
         exp_intermediate <= $signed({ 1'b0, vCls.GetExp()}) - E_BIAS + (vCls.IsSubnormal() ? 1 : 0);
         calc_state <= vCls.IsSubnormal() ? SubnormalFix : FixEM;
     end
     SubnormalFix: begin
-        if(!em1[MANTISA_W]) begin
+        if(!em1[IMPLICIT_BIT]) begin
             em1 = em1 << 1;
             exp_intermediate <= exp_intermediate - 1;
         end else
@@ -85,9 +90,9 @@ if(enabled) begin
     end
     FixEM: begin
         if(exp_intermediate[0]) begin
-            em1 = em1 << (1 + MANTISA_W);
+            em1 = em1 << (1 + MANTISA_W + 3);
         end else begin
-            em1 = em1 << MANTISA_W;
+            em1 = em1 << (MANTISA_W + 3);
         end
         exp_intermediate <= exp_intermediate >>> 1;
         calc_state <= CalcSQRT;
@@ -110,9 +115,20 @@ if(enabled) begin
         calc_state <= SetSQRTResult;
     end
     SetSQRTResult: begin
-        result = {1'b0, {exp_intermediate + E_BIAS}[EXP_W - 1 : 0] , c[MANTISA_W - 1 : 0]};
-        done <= 1;
-        calc_state <= SpecialValuesCheck;
+        // flags[`FP_FLG_NX] = GRS != 0;
+        inter_res = {1'b0, {exp_intermediate + E_BIAS}[EXP_W - 1 : 0], c[MANTISA_W - 1 + 3 : 3]};
+        rnd_enbl <= 1;
+        calc_state <= SQRTRound;
+        // calc_state <= SpecialValuesCheck;
+        // done <= 1;
+    end
+    SQRTRound: begin
+        if(rnd_done) begin
+            done <= 1;
+            calc_state <= SpecialValuesCheck;
+            rnd_enbl <= 0;
+            rnd_done <= 0;
+        end
     end
     // TODO: Split into block
     

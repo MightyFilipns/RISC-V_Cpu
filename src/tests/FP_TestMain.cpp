@@ -216,16 +216,21 @@ float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation 
 
 		if(cycle > 10000)
 		{
-			exit(1);
+			exit(69);
 		}
 	} while (!tb->a_done_signal);
 
+	
+	*cpu_flags = tb->a_Flags;
 
+	tb->a_FlagClear = 0;
+	tb->eval();
+	tb->a_FlagClear = 1;
+	tb->eval();
 
 	// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
 	// tb->a_Clock = tb->a_Clock == 0 ? 1 : 0;
 
-	*cpu_flags = tb->a_Flags;
 	return *reinterpret_cast<float *>(&tb->a_OutVal);
 }
 

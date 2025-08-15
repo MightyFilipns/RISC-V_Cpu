@@ -17,6 +17,7 @@ module FP_tb
     input reg [31:0] a_TestVal2,
     input reg [2:0] a_Rounding,
     input e_fp_op a_Operation,
+    input wire a_FlagClear,
     output reg[31:0] a_OutVal,
     output reg[4:0] a_Flags,
     output reg a_done_signal
@@ -57,7 +58,7 @@ always @(posedge a_Clock) begin
     */
 
     // f.SetRounding(a_Rounding);
-    //a_Flags = 0;
+    // a_Flags = 0;
     // sqrt_enable = 0;
     unique case(a_Operation)
         Addition: begin a_OutVal = f.AddFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
@@ -70,6 +71,11 @@ always @(posedge a_Clock) begin
     // $display("%0X - %0X - Sum: %0X", a_TestVal, a_TestVal2, a_OutVal);
     // $finish();
    //  $display("Flags TB: %d\n", a_Flags);
+end
+
+
+always @(posedge a_FlagClear) begin
+    a_Flags = 0;
 end
 
 endmodule
