@@ -105,7 +105,8 @@ if(enable) begin
         done <= 1;
     end
     endcase
-end
+end else
+    done <= 0;
 end
 
 function `FP_ARG HandleOverFlow(input reg[2 : 0] a_round_mode, reg sign);

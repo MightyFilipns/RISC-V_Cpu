@@ -22,7 +22,8 @@ wire [2 : 0] GRS;
 
 assign GRS = c[2 : 0];
 
-reg rnd_enbl = 0, rnd_done = 0;
+reg rnd_enbl = 0;
+wire rnd_done = 0;
 `FP_ARG inter_res = 0;
 
 FP_Class #(EXP_W, MANTISA_W) vCls(value);
@@ -112,7 +113,7 @@ if(enabled) begin
             end
             d = d >> 2;
         end
-        c[0] = em1 != 0;
+        c[0] = em1 != 0;  // Sticky Bit
         calc_state <= SetSQRTResult;
     end
     SetSQRTResult: begin
@@ -128,7 +129,7 @@ if(enabled) begin
             done <= 1;
             calc_state <= SpecialValuesCheck;
             rnd_enbl <= 0;
-            rnd_done <= 0;
+            // rnd_done <= 0;
         end
     end
     // TODO: Split into block

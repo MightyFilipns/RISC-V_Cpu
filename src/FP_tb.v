@@ -7,7 +7,8 @@ typedef enum
     Multiplication,
     Divison,
     Squareroot,
-    FusedMultiplyAdd
+    FusedMultiplyAdd,
+    IntToFP
 } e_fp_op;
 
 module FP_tb
@@ -18,6 +19,7 @@ module FP_tb
     input reg [2:0] a_Rounding,
     input e_fp_op a_Operation,
     input wire a_FlagClear,
+    input reg reset,
     output reg[31:0] a_OutVal,
     output reg[4:0] a_Flags,
     output reg a_done_signal
@@ -26,16 +28,28 @@ module FP_tb
 reg sqrt_enable = 0;
 
 FP_Comparer f();
-FP_SQRT fsq(
+// FP_SQRT fsq(
+//     .clk(a_Clock),
+//     .done(a_done_signal),
+//     .value(a_TestVal),
+//     .result(a_OutVal),
+//     .enabled(sqrt_enable),
+//     .flags(a_Flags),
+//     .rounding_mode(a_Rounding)
+// );
+
+FP_IntToFP itofp(
     .clk(a_Clock),
+    .reset(int_to_fp_reset),
     .done(a_done_signal),
     .value(a_TestVal),
-    .result(a_OutVal),
-    .enabled(sqrt_enable),
-    .flags(a_Flags),
-    .rounding_mode(a_Rounding)
+    .out_value(a_OutVal),
+    .rounding_mode_in(a_Rounding),
+    .flags(a_Flags)
 );
 
+
+reg int_to_fp_reset = 0;
 // initial begin
 //     $dumpfile("dump.vcd");
 //     $dumpvars (0);
@@ -60,12 +74,17 @@ always @(posedge a_Clock) begin
     // f.SetRounding(a_Rounding);
     // a_Flags = 0;
     // sqrt_enable = 0;
+    $display("FPINT2 %d", reset);
     unique case(a_Operation)
-        Addition: begin a_OutVal = f.AddFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
-        Subtraction: begin a_OutVal = f.SubFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
-        Multiplication: begin a_OutVal = f.MultiplyFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
-        Divison: begin a_OutVal = f.DivideFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
-        Squareroot: sqrt_enable = 1;
+        // Addition: begin a_OutVal = f.AddFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
+        // Subtraction: begin a_OutVal = f.SubFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
+        // Multiplication: begin a_OutVal = f.MultiplyFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
+        // Divison: begin a_OutVal = f.DivideFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
+        // Squareroot: sqrt_enable = 1;
+        IntToFP: begin
+            $display("FPINT %d", reset);
+            int_to_fp_reset <= reset;
+        end
     endcase
 
     // $display("%0X - %0X - Sum: %0X", a_TestVal, a_TestVal2, a_OutVal);
