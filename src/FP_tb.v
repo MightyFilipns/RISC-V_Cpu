@@ -8,7 +8,8 @@ typedef enum
     Divison,
     Squareroot,
     FusedMultiplyAdd,
-    IntToFP
+    IntToFP,
+    FPtoInt
 } e_fp_op;
 
 module FP_tb
@@ -26,7 +27,7 @@ module FP_tb
 );
 
 reg sqrt_enable = 0;
-
+reg FP_TO_INTreset = 0;
 FP_Comparer f();
 // FP_SQRT fsq(
 //     .clk(a_Clock),
@@ -38,13 +39,22 @@ FP_Comparer f();
 //     .rounding_mode(a_Rounding)
 // );
 
-FP_IntToFP itofp(
+// FP_IntToFP itofp(
+//     .clk(a_Clock),
+//     .reset(int_to_fp_reset),
+//     .done(a_done_signal),
+//     .value(a_TestVal),
+//     .out_value(a_OutVal),
+//     .rounding_mode_in(a_Rounding),
+//     .flags(a_Flags)
+// );
+
+FP_FPToInt fptoi(
     .clk(a_Clock),
-    .reset(int_to_fp_reset),
+    .reset(FP_TO_INTreset),
     .done(a_done_signal),
     .value(a_TestVal),
     .out_value(a_OutVal),
-    .rounding_mode_in(a_Rounding),
     .flags(a_Flags)
 );
 
@@ -84,6 +94,9 @@ always @(posedge a_Clock) begin
         IntToFP: begin
             $display("FPINT %d", reset);
             int_to_fp_reset <= reset;
+        end
+        FPtoInt: begin
+            FP_TO_INTreset <= reset;
         end
     endcase
 

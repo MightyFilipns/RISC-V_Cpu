@@ -7,7 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <vector>
-#include <fenv.h>
+#include <cfenv>
 
 //#include "Vtestcpu.h"
 //#include "verilated.h"
@@ -38,9 +38,11 @@ enum FP_Operation : unsigned char
 	Divison,
 	Squareroot,
 	FusedMultiplyAdd,
+	IntToFP,
+	FPtoInt,
 };
-
-float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation op);
+template <typename T, typename R>
+R DoSim(T num1, T num2, int rounding, int * cpu_flags, FP_Operation op);
 
 int cycle = 0;
 VFP_tb *tb;
@@ -152,7 +154,7 @@ int main(int argc, char **argv)
 
 	int f = 0;
 
-	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Basic-Types-Inputs.fptest";
+	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Divide-Trailing-Zeros.fptest";
 
 	Verilated::traceEverOn(true);
 	// Initialize Verilators variables
@@ -165,8 +167,11 @@ int main(int argc, char **argv)
 	tb->trace(m_trace, 99);
 	m_trace->open("dump.vcd");
 
-	float f3 = DoSim(f1, f2, 0, &f, Squareroot);
-	printf("F3: %E (%X)\n", f3, *reinterpret_cast<unsigned int *>(&f3));
+	// float f3 = DoSim<int, float>(5656, 0, 0, &f, IntToFP);
+	// printf("F3: %E (%X)\n", f3, *reinterpret_cast<unsigned int *>(&f3));
+
+	int f4 = DoSim<float, int>(5656.6F, 0, 0, &f, FPtoInt);
+	printf("F3: %d (%X)\n", f4, f4);
 
 	ProcessFile(fptest);
 
@@ -196,15 +201,33 @@ int GetFlags(string f)
 	return ret;
 }
 
-float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation op)
-{	
-    tb->a_TestVal = *reinterpret_cast<unsigned int *>(&num1);
-    tb->a_TestVal2 = *reinterpret_cast<unsigned int *>(&num2);
+template <typename T, typename R>
+R DoSim(T num1, T num2, int rounding, int * cpu_flags, FP_Operation op)
+{
+	if (std::is_same_v<T, float>)
+	{
+		tb->a_TestVal = *reinterpret_cast<unsigned int *>(&num1);
+		tb->a_TestVal2 = *reinterpret_cast<unsigned int *>(&num2);
+	}
+	else if (std::is_same_v<T, int>)
+	{
+		tb->a_TestVal = num1;
+		tb->a_TestVal2 = num2;
+	}
+	else
+	{
+		printf("DoSim invalid args");
+		exit(2);
+	}
+
+
 	tb->a_Rounding = rounding;
 	tb->a_Operation = op;
 	tb->a_done_signal = 0;
 
-
+	tb->reset = 1;
+	tb->eval();
+	tb->a_Clock = tb->a_Clock == 0 ? 1 : 0;
 	do
 	{
 		tb->eval();
@@ -214,6 +237,8 @@ float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation 
 		m_trace->flush();
 		cycle++;
 
+		tb->reset = 0;
+		printf("Setting RESET to 0\n");
 		if(cycle > 10000)
 		{
 			exit(69);
@@ -231,7 +256,7 @@ float DoSim(float num1, float num2, int rounding, int * cpu_flags, FP_Operation 
 	// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
 	// tb->a_Clock = tb->a_Clock == 0 ? 1 : 0;
 
-	return *reinterpret_cast<float *>(&tb->a_OutVal);
+	return *reinterpret_cast<R *>(&tb->a_OutVal);
 }
 
 void ProcessFile(const char * str)
@@ -292,7 +317,7 @@ void HandleLine(stringstream & to_parse, int i, string filename, int a_rounding_
 	float fnum1 = numbers[0];
 	float fnum2 = numbers.size() >= 2 ? numbers[1] : 0;
 
-	float cpu_val = DoSim(fnum1, fnum2, a_rounding_mode, &cpu_flags, op);
+	float cpu_val = DoSim<float, float>(fnum1, fnum2, a_rounding_mode, &cpu_flags, op);
 	if((result != cpu_val) ^ (std::isnan(result) && std::isnan(cpu_val)))
 	{
 		std::cout << "Mismatched values at " << i << " in file " << filename;
@@ -342,7 +367,8 @@ void ProcessLine(const char * line, int i, string filename)
 		// {"-", Subtraction},
 		// {"*", Multiplication},
 		// {"/", Divison},
-		{"V", Squareroot}
+		// {"V", Squareroot},
+		{"cif", IntToFP}
 	};
 
 	static const std::map<std::string_view, int> RoundingMap =
