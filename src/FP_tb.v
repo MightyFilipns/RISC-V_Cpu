@@ -9,7 +9,8 @@ typedef enum
     Squareroot,
     FusedMultiplyAdd,
     IntToFP,
-    FPtoInt
+    FPtoInt,
+    FPtoIntUnSigned
 } e_fp_op;
 
 module FP_tb
@@ -28,6 +29,7 @@ module FP_tb
 
 reg sqrt_enable = 0;
 reg FP_TO_INTreset = 0;
+reg FP_TO_INTreset_unsigned = 0;
 FP_Comparer f();
 // FP_SQRT fsq(
 //     .clk(a_Clock),
@@ -51,6 +53,7 @@ FP_Comparer f();
 
 FP_FPToInt fptoi(
     .clk(a_Clock),
+    .rounding_mode_in(a_Rounding),
     .reset(FP_TO_INTreset),
     .done(a_done_signal),
     .value(a_TestVal),
@@ -58,6 +61,17 @@ FP_FPToInt fptoi(
     .flags(a_Flags)
 );
 
+FP_FPToInt #(.MANTISA_W(23), .EXP_W(8), .SIGNED(0))
+fptoi_unsigned
+(
+    .clk(a_Clock),
+    .rounding_mode_in(a_Rounding),
+    .reset(FP_TO_INTreset_unsigned),
+    .done(a_done_signal),
+    .value(a_TestVal),
+    .out_value(a_OutVal),
+    .flags(a_Flags)
+);
 
 reg int_to_fp_reset = 0;
 // initial begin
@@ -84,7 +98,7 @@ always @(posedge a_Clock) begin
     // f.SetRounding(a_Rounding);
     // a_Flags = 0;
     // sqrt_enable = 0;
-    $display("FPINT2 %d", reset);
+    // $display("FPINT2 %d", reset);
     unique case(a_Operation)
         // Addition: begin a_OutVal = f.AddFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
         // Subtraction: begin a_OutVal = f.SubFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
@@ -97,6 +111,9 @@ always @(posedge a_Clock) begin
         end
         FPtoInt: begin
             FP_TO_INTreset <= reset;
+        end
+        FPtoIntUnSigned: begin
+            FP_TO_INTreset_unsigned <= reset;
         end
     endcase
 

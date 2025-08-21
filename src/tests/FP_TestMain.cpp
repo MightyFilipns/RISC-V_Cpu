@@ -40,6 +40,7 @@ enum FP_Operation : unsigned char
 	FusedMultiplyAdd,
 	IntToFP,
 	FPtoInt,
+	FPtoIntUnsigned,
 };
 template <typename T, typename R>
 R DoSim(T num1, T num2, int rounding, int * cpu_flags, FP_Operation op);
@@ -170,7 +171,10 @@ int main(int argc, char **argv)
 	// float f3 = DoSim<int, float>(5656, 0, 0, &f, IntToFP);
 	// printf("F3: %E (%X)\n", f3, *reinterpret_cast<unsigned int *>(&f3));
 
-	int f4 = DoSim<float, int>(5656.6F, 0, 0, &f, FPtoInt);
+	int f4 = DoSim<float, int>(-5656.6F, 0, 0, &f, FPtoInt);
+	printf("F3: %d (%X)\n", f4, f4);
+
+	f4 = DoSim<float, int>(5656E32F, 0, 0, &f, FPtoInt);
 	printf("F3: %d (%X)\n", f4, f4);
 
 	ProcessFile(fptest);
@@ -238,7 +242,7 @@ R DoSim(T num1, T num2, int rounding, int * cpu_flags, FP_Operation op)
 		cycle++;
 
 		tb->reset = 0;
-		printf("Setting RESET to 0\n");
+		// printf("Setting RESET to 0\n");
 		if(cycle > 10000)
 		{
 			exit(69);
