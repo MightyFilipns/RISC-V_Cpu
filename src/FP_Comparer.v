@@ -144,7 +144,6 @@ begin
             // $display("GRS: %d - OS: %d ", GRS, out_sign);
             if(GRS != 0 && !out_sign) begin
                 mantissa_with_implcit_bitGRS[MANTISA_W + 4 : 3]++;
-                
             end
         end
         `RM_ROUND_DOWN: begin

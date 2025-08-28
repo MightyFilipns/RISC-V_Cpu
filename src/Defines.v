@@ -153,6 +153,8 @@
 
 // Misc
 `define FP_ARG reg [BIT_WIDTH - 1 : 0]
+`define FP_ARG_WIRE wire [BIT_WIDTH - 1 : 0]
+`define FP_ROUNDING_MODE_SIZE [2 : 0]
 
 // FP flags indexes
 `define FP_FLG_NX 0

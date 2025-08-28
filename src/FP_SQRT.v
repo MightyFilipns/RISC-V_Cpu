@@ -1,14 +1,14 @@
 `include "Defines.v"
 `include "FP_Class.v"
 
-module FP_SQRT(clk, done, value, result, enabled, flags, rounding_mode);
+module FP_SQRT(clk, done, value, result, reset, flags, rounding_mode);
 parameter EXP_W = 8;
 parameter MANTISA_W = 23;
 localparam BIT_WIDTH = EXP_W + MANTISA_W + 1;
 localparam signed [EXP_W : 0] E_BIAS = (2 ** (EXP_W - 1)) - 1;
 localparam IMPLICIT_BIT = MANTISA_W + 3;
 input wire clk;
-input wire enabled;
+input wire reset;
 input wire [2 : 0] rounding_mode;
 input `FP_ARG value;
 output reg done = 0;
@@ -41,6 +41,7 @@ FP_rounding #(EXP_W, MANTISA_W) rounding_mod
 
 typedef enum bit[2 : 0]
 {
+    Idle,
     SpecialValuesCheck,
     Shift_EM_and_D,
     SubnormalFix,
@@ -53,8 +54,12 @@ typedef enum bit[2 : 0]
 FPSQRT_e calc_state = SpecialValuesCheck;
 
 always @(posedge clk) begin
-if(enabled) begin
+    if(reset) begin
+        done <= 0;
+        calc_state <= SpecialValuesCheck;
+    end else
     unique case(calc_state)
+    Idle: begin /* Do nothing */end
     SpecialValuesCheck: begin
         if(vCls.IsSignalingNaN())
             flags[`FP_FLG_NV] = 1;
@@ -127,7 +132,7 @@ if(enabled) begin
     SQRTRound: begin
         if(rnd_done) begin
             done <= 1;
-            calc_state <= SpecialValuesCheck;
+            calc_state <= Idle;
             rnd_enbl <= 0;
             // rnd_done <= 0;
         end
@@ -151,7 +156,5 @@ if(enabled) begin
 
     // $display("SQRT rez: %b, EI: %d", c, exp_intermediate);
 endcase
-end else
-    done <= 0;
 end
 endmodule

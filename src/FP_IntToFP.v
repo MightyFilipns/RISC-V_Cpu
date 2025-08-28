@@ -54,11 +54,13 @@ wire rnd_done;
 wire[2 : 0] GRS;
 assign GRS = converted[INTEGER_LENGTH - 1 : INTEGER_LENGTH - 3];
 
-always @(posedge clk or posedge reset) begin
+always @(posedge clk) begin
     if (reset) begin
         state <= ConvertNumber;
         done <= 0; // Just in case, probably unnecessary
-    end else
+    end else if(done)
+        done <= 0;
+    else
     case(state)
     ConvertNumber: begin
         if(SIGNED && value[INTEGER_LENGTH - 1]) begin
