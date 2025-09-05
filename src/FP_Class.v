@@ -23,6 +23,10 @@ function static `FP_ARG GetQNAN();
     return { 1'b0, {EXP_W{1'b1}}, 2'b10, {(MANTISA_W - 2){1'b0}}};
 endfunction
 
+function `FP_ARG AbsoluteValue();
+    return value & {1'b0, {BIT_WIDTH-1{1'b1}}}; // Set the sign to zero
+endfunction
+
 function automatic GetSign();
     return value[BIT_WIDTH - 1];
 endfunction

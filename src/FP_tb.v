@@ -27,9 +27,12 @@ module FP_tb
     output reg a_done_signal
 );
 
+reg fp_add_reset = 0;
 reg sqrt_enable = 0;
 reg FP_TO_INTreset = 0;
 reg FP_TO_INTreset_unsigned = 0;
+reg int_to_fp_reset = 0;
+reg test_bench_reset = 0;
 FP_Comparer f();
 // FP_SQRT fsq(
 //     .clk(a_Clock),
@@ -50,7 +53,7 @@ FP_Comparer f();
 //     .rounding_mode_in(a_Rounding),
 //     .flags(a_Flags)
 // );
-
+/*
 FP_FPToInt fptoi(
     .clk(a_Clock),
     .rounding_mode_in(a_Rounding),
@@ -72,8 +75,20 @@ fptoi_unsigned
     .out_value(a_OutVal),
     .flags(a_Flags)
 );
+*/
+FP_Addition #(.MANTISA_W(23), .EXP_W(8))
+fp_add_mod
+(
+    .clk(a_Clock),
+    .vi1(a_TestVal),
+    .vi2(a_TestVal2),
+    .out(a_OutVal),
+    .rounding_mode(a_Rounding),
+    .done(a_done_signal),
+    .flags(a_Flags),
+    .reset(fp_add_reset)
+);
 
-reg int_to_fp_reset = 0;
 // initial begin
 //     $dumpfile("dump.vcd");
 //     $dumpvars (0);
@@ -99,8 +114,17 @@ always @(posedge a_Clock) begin
     // a_Flags = 0;
     // sqrt_enable = 0;
     // $display("FPINT2 %d", reset);
+
+    if(a_FlagClear) begin
+        a_Flags <= 0;
+        test_bench_reset <= 1;
+        fp_add_reset <= 0;
+    end
+    else if(test_bench_reset) begin
     unique case(a_Operation)
-        // Addition: begin a_OutVal = f.AddFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
+        Addition: begin
+            fp_add_reset <= 1;
+        end
         // Subtraction: begin a_OutVal = f.SubFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
         // Multiplication: begin a_OutVal = f.MultiplyFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
         // Divison: begin a_OutVal = f.DivideFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
@@ -116,15 +140,12 @@ always @(posedge a_Clock) begin
             FP_TO_INTreset_unsigned <= reset;
         end
     endcase
+    test_bench_reset <= 0;
+    end
 
     // $display("%0X - %0X - Sum: %0X", a_TestVal, a_TestVal2, a_OutVal);
     // $finish();
    //  $display("Flags TB: %d\n", a_Flags);
-end
-
-
-always @(posedge a_FlagClear) begin
-    a_Flags = 0;
 end
 
 endmodule

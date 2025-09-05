@@ -10,6 +10,7 @@ parameter MANTISA_W = 23;
 
 
 reg [2:0] rounding_mode = 0;
+/*
 
 function static void SetRounding(input reg [2:0] a_round_mode);
     rounding_mode = a_round_mode;
@@ -495,7 +496,7 @@ begin
     return {out_sign, exp_intermediate[EXP_W - 1 : 0], em3[(2 * MANTISA_W) - 1 + 3 : 3 + MANTISA_W]};
 end
 endfunction
-
+*/
 function IsFiniteNumberNonZero(`FP_ARG v1);
     return !IsInfinity(v1) && !IsNaN(v1) && !IsZero(v1);
 endfunction
