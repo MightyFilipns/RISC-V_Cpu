@@ -155,7 +155,7 @@ int main(int argc, char **argv)
 
 	int f = 0;
 
-	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Divide-Trailing-Zeros.fptest";
+	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Basic-Types-Inputs.fptest";
 
 	Verilated::traceEverOn(true);
 	// Initialize Verilators variables
@@ -170,12 +170,15 @@ int main(int argc, char **argv)
 
 	// float f3 = DoSim<int, float>(5656, 0, 0, &f, IntToFP);
 	// printf("F3: %E (%X)\n", f3, *reinterpret_cast<unsigned int *>(&f3));
+	// DoSim<float, float>(1.0, 2.0, 0, &f, Addition);
 
+	/*
 	int f4 = DoSim<float, int>(-5656.6F, 0, 0, &f, FPtoInt);
 	printf("F3: %d (%X)\n", f4, f4);
 
 	f4 = DoSim<float, int>(5656E32F, 0, 0, &f, FPtoInt);
 	printf("F3: %d (%X)\n", f4, f4);
+	*/
 
 	ProcessFile(fptest);
 
@@ -224,12 +227,14 @@ R DoSim(T num1, T num2, int rounding, int * cpu_flags, FP_Operation op)
 		exit(2);
 	}
 
+	// FIXXXXXXXXXXXXXXXXXXXXX
 
 	tb->a_Rounding = rounding;
 	tb->a_Operation = op;
 	tb->a_done_signal = 0;
 
-	tb->reset = 1;
+	tb->a_FlagClear = 1;
+	// tb->reset = 1;
 	tb->eval();
 	tb->a_Clock = tb->a_Clock == 0 ? 1 : 0;
 	do
@@ -241,10 +246,12 @@ R DoSim(T num1, T num2, int rounding, int * cpu_flags, FP_Operation op)
 		m_trace->flush();
 		cycle++;
 
-		tb->reset = 0;
+		// tb->reset = 0;
+		tb->a_FlagClear = 0;
 		// printf("Setting RESET to 0\n");
-		if(cycle > 10000)
+		if(cycle > 50000)
 		{
+			printf("Over 50K cycles taken. Exiting");
 			exit(69);
 		}
 	} while (!tb->a_done_signal);
@@ -252,9 +259,6 @@ R DoSim(T num1, T num2, int rounding, int * cpu_flags, FP_Operation op)
 	
 	*cpu_flags = tb->a_Flags;
 
-	tb->a_FlagClear = 0;
-	tb->eval();
-	tb->a_FlagClear = 1;
 	tb->eval();
 
 	// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
@@ -321,6 +325,7 @@ void HandleLine(stringstream & to_parse, int i, string filename, int a_rounding_
 	float fnum1 = numbers[0];
 	float fnum2 = numbers.size() >= 2 ? numbers[1] : 0;
 
+	tb->a_line = i;
 	float cpu_val = DoSim<float, float>(fnum1, fnum2, a_rounding_mode, &cpu_flags, op);
 	if((result != cpu_val) ^ (std::isnan(result) && std::isnan(cpu_val)))
 	{
@@ -367,12 +372,12 @@ void ProcessLine(const char * line, int i, string filename)
 
 	static const std::map<std::string_view, FP_Operation> FuncMap =
 	{
-		// {"+", Addition},
+		{"+", Addition},
 		// {"-", Subtraction},
 		// {"*", Multiplication},
 		// {"/", Divison},
 		// {"V", Squareroot},
-		{"cif", IntToFP}
+		// {"cif", IntToFP}
 	};
 
 	static const std::map<std::string_view, int> RoundingMap =

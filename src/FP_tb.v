@@ -21,7 +21,7 @@ module FP_tb
     input reg [2:0] a_Rounding,
     input e_fp_op a_Operation,
     input wire a_FlagClear,
-    input reg reset,
+    input reg[10 : 0] a_line,
     output reg[31:0] a_OutVal,
     output reg[4:0] a_Flags,
     output reg a_done_signal
@@ -129,6 +129,7 @@ always @(posedge a_Clock) begin
         // Multiplication: begin a_OutVal = f.MultiplyFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
         // Divison: begin a_OutVal = f.DivideFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
         // Squareroot: sqrt_enable = 1;
+        /*
         IntToFP: begin
             $display("FPINT %d", reset);
             int_to_fp_reset <= reset;
@@ -139,8 +140,11 @@ always @(posedge a_Clock) begin
         FPtoIntUnSigned: begin
             FP_TO_INTreset_unsigned <= reset;
         end
+            */
     endcase
     test_bench_reset <= 0;
+    end else begin
+        fp_add_reset <= 0;
     end
 
     // $display("%0X - %0X - Sum: %0X", a_TestVal, a_TestVal2, a_OutVal);

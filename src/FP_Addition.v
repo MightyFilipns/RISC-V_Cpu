@@ -18,11 +18,14 @@ reg [MANTISA_W + 4 : 0] mantissa_with_implcit_bitGRS = 0;
 reg [EXP_W - 1 : 0] exp_delta = 0, final_exp = 0;
 reg [MANTISA_W + 4 : 0] em1 = 0, em2 = 0; // em = extended mantissa
 reg out_sign = 0;
-integer i = 0;
 integer i2 = 0;
 wire [2 : 0] GRS;
 reg S = 0;
 `FP_ARG v1, v2;
+
+`define EXIT_ADD \
+        calc_state <= Idle; \
+        done <= 1;
 
 assign GRS = mantissa_with_implcit_bitGRS[2 : 0];
 
@@ -35,10 +38,15 @@ typedef enum
     ShiftMantissa,
     AddMantissa,
     FixExp,
-    HandleCarryAndImplicitBit,
+    HandleCarry,
+    ImplicitBit,
     DoRounding,
-    HandleCarryAgain
+    HandleCarryAgain,
+    SetResult
 } FP_Addition_state;
+
+FP_Class #(.EXP_W(EXP_W), .MANTISA_W(MANTISA_W)) fvi1(vi1);
+FP_Class #(.EXP_W(EXP_W), .MANTISA_W(MANTISA_W)) fvi2(vi2);
 
 FP_Class #(.EXP_W(EXP_W), .MANTISA_W(MANTISA_W)) fv1(v1);
 FP_Class #(.EXP_W(EXP_W), .MANTISA_W(MANTISA_W)) fv2(v2);
@@ -56,38 +64,38 @@ always @(posedge clk) begin
     case(calc_state)
     Idle: begin end
     CheckSpecialCase: begin
-        if(fv1.IsNaN() || fv2.IsNaN()) begin
-            if(fv1.IsSignalingNaN() || fv2.IsSignalingNaN())
+        if(fvi1.IsNaN() || fvi2.IsNaN()) begin
+            if((fvi1.IsSignalingNaN() || fvi2.IsSignalingNaN()) && ~(fvi1.IsQuietNaN() || fvi1.IsQuietNaN()))
                 flags[`FP_FLG_NV] <= 1;
             out <= fv1.GetQNAN();
-            calc_state <= Idle;
+            `EXIT_ADD
         end
-        else if((fv1.IsNegativeInfinity() && fv2.IsPositiveInfinity()) || (fv2.IsNegativeInfinity() && fv1.IsPositiveInfinity()))
+        else if((fvi1.IsNegativeInfinity() && fvi2.IsPositiveInfinity()) || (fvi2.IsNegativeInfinity() && fvi1.IsPositiveInfinity()))
         begin
             flags[`FP_FLG_NV] <= 1;
             out <= fv1.GetQNAN();
-            calc_state <= Idle;
+            `EXIT_ADD
         end
-        else if(fv1.IsInfinity()) begin
-            out <= v1;
-            calc_state <= Idle;
+        else if(fvi1.IsInfinity()) begin
+            out <= vi1;
+            `EXIT_ADD
         end
-        else if(fv2.IsInfinity()) begin
-            out <= v2;
-            calc_state <= Idle;
+        else if(fvi2.IsInfinity()) begin
+            out <= vi2;
+            `EXIT_ADD
         end else
             calc_state <= SetupMantissas;
 
-        if(fv1.GetSign() ^ fv2.GetSign()) begin
-            if(comp.GreaterThan(fv2.AbsoluteValue(), fv1.AbsoluteValue()))
-                out_sign <= fv2.GetSign();
+        if(fvi1.GetSign() ^ fvi2.GetSign()) begin
+            if(comp.GreaterThan(fvi2.AbsoluteValue(), fvi1.AbsoluteValue()))
+                out_sign <= fvi2.GetSign();
             else
-                out_sign <= fv1.GetSign();
+                out_sign <= fvi1.GetSign();
         end
         else
-            out_sign <= fv1.GetSign();
+            out_sign <= fvi1.GetSign();
 
-        if(comp.GreaterThan(fv2.AbsoluteValue(), fv1.AbsoluteValue())) begin
+        if(comp.GreaterThan(fvi2.AbsoluteValue(), fvi1.AbsoluteValue())) begin
             v1 <= vi2;
             v2 <= vi1;
         end
@@ -97,7 +105,7 @@ always @(posedge clk) begin
         end
     end
     SetupMantissas: begin
-        if(fv2.GetExp() == 0 && exp_delta != 0)
+        if(fv2.GetExp() == 0 && (fv1.GetExp() - fv2.GetExp()) != 0)
             exp_delta <= fv1.GetExp() - fv2.GetExp() - 1;
         else
             exp_delta <= fv1.GetExp() - fv2.GetExp();
@@ -137,28 +145,29 @@ always @(posedge clk) begin
         if(final_exp == 0 && mantissa_with_implcit_bitGRS[MANTISA_W + 3]) begin
             final_exp <= 1;
         end
-        calc_state <= HandleCarryAndImplicitBit;
+        calc_state <= HandleCarry;
     end
-    HandleCarryAndImplicitBit: begin
+    HandleCarry: begin
         if(mantissa_with_implcit_bitGRS[MANTISA_W + 4]) begin
             if(final_exp == (2 ** EXP_W) - 2) begin
                 flags[`FP_FLG_OF] <= 1;
                 flags[`FP_FLG_NX] <= 1;
                 out <= HandleOverFlow(rounding_mode, out_sign);
-                calc_state <= Idle;
+                `EXIT_ADD
             end else begin
                 mantissa_with_implcit_bitGRS <= mantissa_with_implcit_bitGRS >> 1 | { {(MANTISA_W+4){1'b0}}, mantissa_with_implcit_bitGRS[0]};
                 final_exp <= final_exp < ((2 ** EXP_W) - 2) ? final_exp + 1 : final_exp;
             end
         end
-        else if(!mantissa_with_implcit_bitGRS[MANTISA_W + 3]) begin
-            for(i = 0; mantissa_with_implcit_bitGRS[MANTISA_W + 3] != 1 && final_exp > 0; i = i + 1) begin
-                if(final_exp > 1)
-                    mantissa_with_implcit_bitGRS <= mantissa_with_implcit_bitGRS << 1;
-                final_exp <= final_exp - 1;
-            end
-        end
-        calc_state <= DoRounding;
+        calc_state <= ImplicitBit;
+    end
+    ImplicitBit: begin
+        if(!mantissa_with_implcit_bitGRS[MANTISA_W + 3] && final_exp > 0) begin
+            if(final_exp > 1)
+                mantissa_with_implcit_bitGRS <= mantissa_with_implcit_bitGRS << 1;
+            final_exp <= final_exp - 1;
+        end else
+            calc_state <= DoRounding;
     end
     DoRounding: begin
         unique case (rounding_mode)
@@ -194,6 +203,7 @@ always @(posedge clk) begin
                 flags[`FP_FLG_OF] <= 1;
                 flags[`FP_FLG_NX] <= 1;
                 out <= HandleOverFlow(rounding_mode, out_sign);
+                `EXIT_ADD
             end else begin
                 mantissa_with_implcit_bitGRS <= mantissa_with_implcit_bitGRS >> 1;
                 final_exp <= final_exp < ((2 ** EXP_W) - 2) ? final_exp + 1 : final_exp;
@@ -201,9 +211,11 @@ always @(posedge clk) begin
         end
 
         flags[`FP_FLG_NX] <= GRS != 0;
-
+        calc_state <= SetResult;
+    end
+    SetResult: begin
         out <= {out_sign, final_exp, mantissa_with_implcit_bitGRS[MANTISA_W - 1 + 3 : 3]};
-        calc_state <= Idle;
+        `EXIT_ADD
     end
     endcase
 end
