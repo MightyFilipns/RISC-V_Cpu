@@ -71,5 +71,9 @@ function automatic IsZero();
     return (GetExp() == 0) && (GetMantissa() == 0);
 endfunction
 
+function automatic IsFiniteNumberNonZero();
+    return !IsInfinity() && !IsNaN() && !IsZero();
+endfunction
+
 endmodule
 `endif
