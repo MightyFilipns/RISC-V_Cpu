@@ -13,7 +13,7 @@ output reg done;
 output reg [4 : 0] flags;
 input wire clk;
 
-wire out_sign = 0;
+reg out_sign = 0;
 reg [EXP_W - 1 : 0] out_exp = 0;
 reg [EXP_W : 0] exp_intermediate = 0;
 reg Exp_Overflow = 0;
@@ -26,7 +26,6 @@ reg [EXP_W : 0] exp_shift = 0;
 wire [2 : 0] GRS;
 
 assign GRS = em_final[MANTISA_W - 1 : MANTISA_W - 3];
-assign out_sign = fv1.GetSign() ^ fv2.GetSign();
 
 typedef enum
 {
@@ -86,17 +85,24 @@ always @(posedge clk) begin
             out <= fv1.GetQNAN();
             `EXIT_MUL
         end
-        if( (fv1.IsInfinity() && fv2.IsFiniteNumberNonZero())
+        else if( (fv1.IsInfinity() && fv2.IsFiniteNumberNonZero())
         || (fv2.IsInfinity() && fv1.IsFiniteNumberNonZero())
         || (fv1.IsInfinity() && fv2.IsInfinity())) begin
-            out <= fv1.GetInfinity(out_sign);
+            out <= fv1.GetInfinity(fv1.GetSign() ^ fv2.GetSign());
             `EXIT_MUL
         end
         else if(fv1.IsZero() || fv2.IsZero() || (fv1.IsSubnormal() && fv2.IsSubnormal())) begin
             out <= 0;
             `EXIT_MUL
+        end else
+            calc_state <= ExpHandle;
+
+        if(fv1.IsSubnormal() && fv2.IsSubnormal()) begin
+            flags[`FP_FLG_UF] <= 1;
+            flags[`FP_FLG_NX] <= 1;
         end
-        
+
+        out_sign <= fv1.GetSign() ^ fv2.GetSign();
         i <= 0;
         S <= 0;
         em_final <= 0;
@@ -108,9 +114,11 @@ always @(posedge clk) begin
             exp_shift <= E_BIAS - exp_intermediate + 1;
             exp_intermediate <= E_BIAS;
         end
+        calc_state <= CalcExp;
     end
     CalcExp: begin
         {Exp_Overflow, out_exp} <= exp_intermediate - E_BIAS;
+        calc_state <= CheckOverFlow;
     end
     CheckOverFlow: begin
         if(Exp_Overflow || out_exp == ((2 ** EXP_W) - 1)) begin
@@ -125,9 +133,11 @@ always @(posedge clk) begin
         em2[MANTISA_W] <= ~fv2.IsSubnormal() && !fv2.IsZero();
         em1[MANTISA_W - 1 : 0] <= fv1.GetMantissa();
         em2[MANTISA_W - 1 : 0] <= fv2.GetMantissa();
+        calc_state <= MulMantissas;
     end
     MulMantissas: begin
         em_final[(2 * MANTISA_W) + 1 : 0] <= em1 * em2;
+        calc_state <= CalcSticky;
     end
     CalcSticky: begin
         if(i < ((2 * MANTISA_W) + 1) && !S && i < exp_shift) begin
@@ -140,6 +150,7 @@ always @(posedge clk) begin
         if(exp_shift != 0) begin
             em_final <= em_final >> exp_shift;
         end
+        calc_state <= HandleCarry;
     end
     HandleCarry: begin
         if(em_final[(2 * MANTISA_W) + 1]) begin
@@ -155,6 +166,7 @@ always @(posedge clk) begin
         end
 
         i <= 0;
+        calc_state <= HandleImplicitBit;
     end
     HandleImplicitBit: begin
         if((fv1.IsSubnormal() || fv2.IsSubnormal())) begin
@@ -170,10 +182,12 @@ always @(posedge clk) begin
     end
     SetStickyBit: begin
         em_final[MANTISA_W - 3] <= S | |em_final[MANTISA_W - 3 : 0];
+        calc_state <= HandleTransitionToNormalNum;
     end
     HandleTransitionToNormalNum: begin
         if(out_exp == 0 && em_final[2 * MANTISA_W])
             out_exp <= 1;
+        calc_state <= DoRounding;
     end
     DoRounding: begin
         unique case (rounding_mode)
@@ -202,10 +216,12 @@ always @(posedge clk) begin
             end
             default: $display("Multiplication rounding mode not implemented %d", rounding_mode);
         endcase
+        calc_state <= HandleTransitionToNormalNumAgain;
     end
     HandleTransitionToNormalNumAgain: begin
         if(out_exp == 0 && em_final[2 * MANTISA_W])
             out_exp <= 1;
+        calc_state <= HandleCarryAfterRounding;
     end
     HandleCarryAfterRounding: begin
         if(em_final[(2 * MANTISA_W) + 1]) begin
@@ -217,11 +233,13 @@ always @(posedge clk) begin
                 `EXIT_MUL
             end
         end
+        calc_state <= SetResult;
     end
     SetResult: begin
         flags[`FP_FLG_UF] <= out_exp == 0 && GRS != 0;
         flags[`FP_FLG_NX] <= GRS != 0;
         out <= {out_sign, out_exp, `EM_F};
+        `EXIT_MUL
     end
     endcase
 end

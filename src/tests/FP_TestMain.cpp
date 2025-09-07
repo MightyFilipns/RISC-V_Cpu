@@ -372,9 +372,9 @@ void ProcessLine(const char * line, int i, string filename)
 
 	static const std::map<std::string_view, FP_Operation> FuncMap =
 	{
-		{"+", Addition},
+		// {"+", Addition},
 		// {"-", Subtraction},
-		// {"*", Multiplication},
+		{"*", Multiplication},
 		// {"/", Divison},
 		// {"V", Squareroot},
 		// {"cif", IntToFP}

@@ -21,13 +21,14 @@ module FP_tb
     input reg [2:0] a_Rounding,
     input e_fp_op a_Operation,
     input wire a_FlagClear,
-    input reg[10 : 0] a_line,
+    input reg[31 : 0] a_line,
     output reg[31:0] a_OutVal,
     output reg[4:0] a_Flags,
     output reg a_done_signal
 );
 
 reg fp_add_reset = 0;
+reg fp_mul_reset = 0;
 reg sqrt_enable = 0;
 reg FP_TO_INTreset = 0;
 reg FP_TO_INTreset_unsigned = 0;
@@ -89,6 +90,20 @@ fp_add_mod
     .reset(fp_add_reset)
 );
 
+FP_Mul #(.MANTISA_W(23), .EXP_W(8))
+fp_mul_mod
+(
+    .clk(a_Clock),
+    .v1(a_TestVal),
+    .v2(a_TestVal2),
+    .out(a_OutVal),
+    .rounding_mode(a_Rounding),
+    .done(a_done_signal),
+    .flags(a_Flags),
+    .reset(fp_mul_reset)
+);
+
+
 // initial begin
 //     $dumpfile("dump.vcd");
 //     $dumpvars (0);
@@ -119,14 +134,13 @@ always @(posedge a_Clock) begin
         a_Flags <= 0;
         test_bench_reset <= 1;
         fp_add_reset <= 0;
+        fp_mul_reset <= 0;
     end
     else if(test_bench_reset) begin
     unique case(a_Operation)
-        Addition: begin
-            fp_add_reset <= 1;
-        end
+        Addition: fp_add_reset <= 1;
         // Subtraction: begin a_OutVal = f.SubFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
-        // Multiplication: begin a_OutVal = f.MultiplyFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
+        Multiplication: fp_mul_reset <= 1;
         // Divison: begin a_OutVal = f.DivideFP(a_TestVal, a_TestVal2); a_done_signal <= 1; end
         // Squareroot: sqrt_enable = 1;
         /*
@@ -145,6 +159,7 @@ always @(posedge a_Clock) begin
     test_bench_reset <= 0;
     end else begin
         fp_add_reset <= 0;
+        fp_mul_reset <= 0;
     end
 
     // $display("%0X - %0X - Sum: %0X", a_TestVal, a_TestVal2, a_OutVal);
