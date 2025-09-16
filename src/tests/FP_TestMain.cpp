@@ -374,8 +374,8 @@ void ProcessLine(const char * line, int i, string filename)
 	{
 		// {"+", Addition},
 		// {"-", Subtraction},
-		{"*", Multiplication},
-		// {"/", Divison},
+		// {"*", Multiplication},
+		{"/", Divison},
 		// {"V", Squareroot},
 		// {"cif", IntToFP}
 	};

@@ -75,5 +75,36 @@ function automatic IsFiniteNumberNonZero();
     return !IsInfinity() && !IsNaN() && !IsZero();
 endfunction
 
+function automatic IsFiniteNumber();
+    return !IsInfinity() && !IsNaN();
+endfunction
+
+function `FP_ARG HandleOverFlow(input reg [2:0] a_round_mode, reg sign);
+unique case (a_round_mode)
+    `RM_TO_NEAREST_EVEN: begin
+       return GetInfinity(sign);
+    end
+    `RM_TOWARDS_ZERO: begin
+        return GetLargestFiniteNumber(sign);
+    end
+    `RM_ROUND_UP: begin
+        if(!sign)
+            return GetInfinity(0);
+        else
+            return GetLargestFiniteNumber(1);
+    end
+    `RM_ROUND_DOWN: begin
+        if(sign)
+            return GetInfinity(1);
+        else
+            return GetLargestFiniteNumber(0);
+    end
+    `RM_TO_NEAREST_MAX_MAG: begin
+        return 0; // FIX
+    end
+    default: $display("Rounding mode not implemented %d", a_round_mode);
+endcase
+endfunction
+
 endmodule
 `endif

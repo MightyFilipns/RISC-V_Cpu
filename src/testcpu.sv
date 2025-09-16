@@ -1,15 +1,15 @@
 module testcpu
 (
    input wire a_Clock,
-   input reg [63:0] a_ReadResult,
+   input wire [63:0] a_ReadResult,
 
    output reg [7:0] a_WriteSize,
    output reg [63:0] a_ToWrite,
    output reg [63:0] a_Address
 );
 `include "Defines.v"
-`include "ControlStatusRegisters.v"
-`include "FloatingPoint.v"
+// `include "ControlStatusRegisters.v"
+// `include "FloatingPoint.v"
 
 `define XLEN 64
 `define REGLEN `XLEN - 1
@@ -199,20 +199,20 @@ unique case (insn)
         // TODO: implemented when needed
     end
     `SYSTEM: begin
-        ExecuteCSR();
+        // ExecuteCSR();
         // TODO: implemented when needed
     end
     `ATOMIC: begin
         ExecuteAtomic();
     end
     `OP_FP: begin
-        ExecuteFP_OP();
+        // ExecuteFP_OP();
     end
     `LOAD_FP: begin 
-        ExecuteFP_LOAD();
+        // ExecuteFP_LOAD();
     end
     `STORE_FP: begin
-        ExecuteFP_STORE();
+        // ExecuteFP_STORE();
     end
     `ifndef SYNTHESIS
     default: $finish(); // TODO: throw invalid insn exception
@@ -453,7 +453,7 @@ task ExecuteMExtRegReg();
 
         b[63:0] <= registers[ris_rs2];
         b[127:64] <= {64{registers[ris_rs2][63]}};
-        NewRDVal <= {$signed(a) * $signed(b)}[127:64];
+        // NewRDVal <= {$signed(a) * $signed(b)}[127:64];
     end
     `MULHU:begin
         a[63:0] <= registers[ris_rs1];
@@ -461,7 +461,7 @@ task ExecuteMExtRegReg();
 
         b[63:0] <= registers[ris_rs2];
         b[127:64] <= 0;
-        NewRDVal <= {$unsigned(a) * $unsigned(b)}[127:64];
+        // NewRDVal <= {$unsigned(a) * $unsigned(b)}[127:64];
     end
     `MULHSU: begin
         a[63:0] <= registers[ris_rs1];
@@ -469,7 +469,7 @@ task ExecuteMExtRegReg();
 
         b[63:0] <= registers[ris_rs2];
         b[127:64] <= 0;
-        NewRDVal <= {$signed(a) * $unsigned(b)}[127:64];
+        // NewRDVal <= {$signed(a) * $unsigned(b)}[127:64];
     end
     `DIV: begin
         if (registers[ris_rs2] == 0)
@@ -532,6 +532,7 @@ task ExecuteBranch();
     endcase
 endtask
 
+/*
 task automatic ExecuteCSR();
     reg [11:0] SRC_DST_CSR;
     reg [`REGLEN:0] rs1_extened = 0;
@@ -590,6 +591,7 @@ task automatic ExecuteCSR();
         end
     endcase
 endtask
+*/
 
 task ExecuteAtomic(); 
     reg AQ;
@@ -650,7 +652,7 @@ task ExecuteAtomic();
          
 endtask
 
-`define SET_WRITE32(val) begin a_ToWrite[31:0] <= val[31:0];  a_ToWrite[63:32] <= {32{val[31]}}; end
+`define SET_WRITE32(val) begin end // begin a_ToWrite[31:0] <= val[31:0];  a_ToWrite[63:32] <= {32{val[31]}}; end
 
 task ExecuteZAMMO_WIDE();
 if (AMO_stage == 0) begin
@@ -663,7 +665,7 @@ end else begin
     NewRDVal <= a_ReadResult;
     a_WriteSize <= 32;
     case(a_ToDecode[31:27])
-        `AMOSWAP: 
+        `AMOSWAP:
             `SET_WRITE32(registers[ris_rs2])
         `AMOADD:
             `SET_WRITE32({registers[ris_rs2] + a_ReadResult})

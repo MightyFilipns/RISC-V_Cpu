@@ -83,7 +83,7 @@ always @(posedge clk) begin
     end
     SetExp: begin
         inter_res <= {Sign, EXP_I, mantissa[MANTISA_W - 1 : 0]};
-        flags[`FP_FLG_OF] = EXP_OF;
+        flags[`FP_FLG_OF] <= EXP_OF;
         // TODO: proper overflow
         state <= Round;
     end
@@ -97,7 +97,7 @@ always @(posedge clk) begin
     SetFlagsAndResult: begin
         done <= 1;
         state <= Idle;
-        out_value = final_res;
+        out_value <= final_res;
     end
     Idle: begin /* Do nothing */ end
     endcase

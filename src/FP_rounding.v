@@ -46,15 +46,15 @@ if(enable) begin
         end
         else if(vCls.IsNaN() || vCls.IsInfinity() || GRS == 0) begin
             done <= 1;
-            out_value = value;
-            flags[`FP_FLG_NX] = GRS != 0;
+            out_value <= value;
+            flags[`FP_FLG_NX] <= GRS != 0;
         end else begin
             mantissa[MANTISA_W - 1 : 0] <= vCls.GetMantissa();
             mantissa[MANTISA_W] <= ~vCls.IsSubnormal() && !vCls.IsZero();
             exp <= vCls.GetExp();
             state <= Round;
             done <= 0;
-            flags[`FP_FLG_NX] = GRS != 0;
+            flags[`FP_FLG_NX] <= GRS != 0;
         end
     end
     Round: begin
@@ -90,16 +90,16 @@ if(enable) begin
         if(mantissa[MANTISA_W + 1]) // Has carry?
         begin
             if(exp == MAX_FINITE_EXP) begin begin
-                out_value = HandleOverFlow(rounding_mode, vsign);
-                flags[`FP_FLG_OF] = 1;
+                out_value <= HandleOverFlow(rounding_mode, vsign);
+                flags[`FP_FLG_OF] <= 1;
             end
             end else if(exp >= 1)
-                out_value = {vsign, exp + 1'b1, {mantissa >> 1}[MANTISA_W - 1 : 0]};
+                out_value <= {vsign, exp + 1'b1, {mantissa >> 1}[MANTISA_W - 1 : 0]};
             else // exp == 0
-                out_value = {vsign, {{EXP_W - 1{1'b0}}, 1'b1}, final_mantissa};
+                out_value <= {vsign, {{EXP_W - 1{1'b0}}, 1'b1}, final_mantissa};
         end
         else begin
-            out_value = {vsign, exp, final_mantissa};
+            out_value <= {vsign, exp, final_mantissa};
         end
         state <= SetVars;
         done <= 1;
