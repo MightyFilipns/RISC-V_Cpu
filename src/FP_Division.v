@@ -4,7 +4,7 @@ parameter EXP_W = 8;
 parameter MANTISA_W = 23;
 localparam BIT_WIDTH = MANTISA_W + EXP_W + 1;
 localparam [EXP_W : 0] E_BIAS = ((2 ** (EXP_W - 1)) - 1);
-localparam [EXP_W : 0] MAX_FINITE_EXP = ((2 ** EXP_W) - 1);
+localparam [EXP_W : 0] MAX_FINITE_EXP = ((2 ** EXP_W) - 2);
 
 input `FP_ARG_WIRE v1, v2;
 input wire `FP_ROUNDING_MODE_SIZE rounding_mode;
@@ -31,13 +31,14 @@ typedef enum
     Idle,
     CheckSpecialCase,
     CalcExpInter,
-    CheckOverflow,
-    CheckUnderflow,
     SetupMantissas,
+    FixSubNormals,
+    CheckUnderflow,
     DivMantissas,
     CalcStickyBit,
     ShiftMantissa,
     HandleImplicitBit,
+    CheckOverflow, 
     SetStickyBit,
     DoRounding,
     SetResult
@@ -112,17 +113,30 @@ always @(posedge clk) begin
     end
     CalcExpInter: begin
         exp_intermediate <= ($signed(ec1) - $signed(ec2)) + E_BIAS;
-        calc_state <= CheckOverflow;
+        em1 <= 0;
+        em2 <= 0;
+        em3 <= 0;
+        calc_state <= SetupMantissas;
     end
-    CheckOverflow: begin
-    if(ec1 > ec2 && ($unsigned(exp_intermediate) > $unsigned(MAX_FINITE_EXP))) begin
-        // $display("COND1: %b, COND2: %b",ec1 > ec2, ($unsigned(exp_intermediate) > $unsigned(E_BIAS)));
-        flags[`FP_FLG_OF] <= 1;
-        flags[`FP_FLG_NX] <= 1;
-        out <= fv1.HandleOverFlow(rounding_mode, out_sign);
-        `EXIT_DIV
-    end else
-        calc_state <= CheckUnderflow;
+    SetupMantissas: begin
+        em1[3 * MANTISA_W + 3] <= ~fv1.IsSubnormal() && !fv1.IsZero();
+        em2[MANTISA_W] <= ~fv2.IsSubnormal() && !fv2.IsZero();
+        em1[3 * MANTISA_W - 1 + 3 : (2 * MANTISA_W) + 3] <= fv1.GetMantissa();
+        em2[MANTISA_W - 1 : 0] <= fv2.GetMantissa();
+        calc_state <= FixSubNormals;
+    end
+    FixSubNormals: begin
+        if(!em2[MANTISA_W] && !em1[3 * MANTISA_W + 3]) begin
+            em1 <= em1 << 1;
+            em2 <= em2 << 1;
+        end else if(!em1[3 * MANTISA_W + 3]) begin
+            exp_intermediate <= exp_intermediate - 1;
+            em1 <= em1 << 1;
+        end else if(!em2[MANTISA_W]) begin
+            exp_intermediate <= exp_intermediate + 1;
+            em2 <= em2 << 1;
+        end else 
+            calc_state <= CheckUnderflow;
     end
     CheckUnderflow: begin
         $display("preEI: %d", $signed(exp_intermediate));
@@ -137,21 +151,11 @@ always @(posedge clk) begin
             if(ei2 >= MANTISA_W + 3)
                 ei2 <= MANTISA_W + 3;
             
-            calc_state <= SetupMantissas;
+            calc_state <= DivMantissas;
         end else begin
-            em1 <= 0;
-            em2 <= 0;
-            em3 <= 0;
             $display("EI: %d", exp_intermediate);
-            calc_state <= SetupMantissas;
+            calc_state <= DivMantissas;
         end
-    end
-    SetupMantissas: begin
-        em1[3 * MANTISA_W + 3] <= ~fv1.IsSubnormal() && !fv1.IsZero();
-        em2[MANTISA_W] <= ~fv2.IsSubnormal() && !fv2.IsZero();
-        em1[3 * MANTISA_W - 1 + 3 : (2 * MANTISA_W) + 3] <= fv1.GetMantissa();
-        em2[MANTISA_W - 1 : 0] <= fv2.GetMantissa();
-        calc_state <= DivMantissas;
     end
     DivMantissas: begin
         em3 <= em1 / em2;
@@ -184,9 +188,19 @@ always @(posedge clk) begin
             exp_intermediate[EXP_W - 1 : 0] <= exp_intermediate[EXP_W - 1 : 0] - 1;
             i <= i + 1;
         end else
-            calc_state <= SetStickyBit;
+            calc_state <= CheckOverflow;
 
         // $display("SHIFTING left cond: %b", !em_final[2 * MANTISA_W] && |em_final[MANTISA_W - 1 : 0]);
+    end
+    CheckOverflow: begin
+        if(ec1 > ec2 && ($unsigned(exp_intermediate) > $unsigned(MAX_FINITE_EXP))) begin
+            // $display("COND1: %b, COND2: %b",ec1 > ec2, ($unsigned(exp_intermediate) > $unsigned(E_BIAS)));
+            flags[`FP_FLG_OF] <= 1;
+            flags[`FP_FLG_NX] <= 1;
+            out <= fv1.HandleOverFlow(rounding_mode, out_sign);
+            `EXIT_DIV
+        end else
+            calc_state <= SetStickyBit;
     end
     SetStickyBit: begin
         em3[MANTISA_W] <= |em3[MANTISA_W - 1 : 0] | S;
