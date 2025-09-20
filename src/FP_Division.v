@@ -15,7 +15,7 @@ output reg [4 : 0] flags;
 input wire clk;
 
 wire out_sign;
-reg [EXP_W : 0] exp_intermediate = 0, ei2 = 0, ec1 = 0, ec2 = 0;
+reg [EXP_W + 1 : 0] exp_intermediate = 0, ei2 = 0, ec1 = 0, ec2 = 0;
 reg [(3 * MANTISA_W) + 1 + 3 : 0] em1, em2, em3;
 reg S = 0;
 wire [2 : 0] GRS = em3[2 + MANTISA_W : MANTISA_W];
@@ -105,8 +105,8 @@ always @(posedge clk) begin
             `EXIT_DIV
         end else begin
             ei2 <= 0;
-            ec1 <= fv1.IsSubnormal() ? { {EXP_W{1'b0}}, 1'b1} : { 1'b0, fv1.GetExp() };
-            ec2 <= fv2.IsSubnormal() ? { {EXP_W{1'b0}}, 1'b1} : { 1'b0, fv2.GetExp() };
+            ec1 <= fv1.IsSubnormal() ? { 1'b0, {EXP_W{1'b0}}, 1'b1} : { 2'b00, fv1.GetExp() };
+            ec2 <= fv2.IsSubnormal() ? { 1'b0, {EXP_W{1'b0}}, 1'b1} : { 2'b00, fv2.GetExp() };
             shift_counter <= 0;
             calc_state <= CalcExpInter;
         end
@@ -139,8 +139,8 @@ always @(posedge clk) begin
             calc_state <= CheckUnderflow;
     end
     CheckUnderflow: begin
-        $display("preEI: %d", $signed(exp_intermediate));
-        if($signed(exp_intermediate) <= -MANTISA_W) begin
+        $display("preEI: %d %d", $signed(exp_intermediate), $unsigned(exp_intermediate));
+        if(ec1 < ec2 && $signed(exp_intermediate) <= -MANTISA_W) begin
             flags[`FP_FLG_UF] <= 1;
             flags[`FP_FLG_NX] <= 1;
             out <= 0;
@@ -182,7 +182,7 @@ always @(posedge clk) begin
         //em3[MANTISA_W - 2] = S;
         $display("em3: %b", em3);
 
-        if(em3[`IMPLICIT_BIT_DIV + 1] && exp_intermediate[EXP_W - 1 : 0] > 0) begin
+        if(!em3[`IMPLICIT_BIT_DIV] && exp_intermediate[EXP_W - 1 : 0] > 0) begin
             if(exp_intermediate[EXP_W - 1 : 0] > 1)
                 em3 <= em3 << 1;
             exp_intermediate[EXP_W - 1 : 0] <= exp_intermediate[EXP_W - 1 : 0] - 1;
@@ -193,7 +193,7 @@ always @(posedge clk) begin
         // $display("SHIFTING left cond: %b", !em_final[2 * MANTISA_W] && |em_final[MANTISA_W - 1 : 0]);
     end
     CheckOverflow: begin
-        if(ec1 > ec2 && ($unsigned(exp_intermediate) > $unsigned(MAX_FINITE_EXP))) begin
+        if(ec1 > ec2 && ($unsigned(exp_intermediate) > { 1'b0, $unsigned(MAX_FINITE_EXP)})) begin
             // $display("COND1: %b, COND2: %b",ec1 > ec2, ($unsigned(exp_intermediate) > $unsigned(E_BIAS)));
             flags[`FP_FLG_OF] <= 1;
             flags[`FP_FLG_NX] <= 1;
