@@ -65,7 +65,7 @@ always @(posedge clk) begin
             done <= 1;
         end 
         else if(vCls.GetSign() && !SIGNED) begin
-            out_value = 0;
+            out_value <= 0;
             done <= 1;
         end
         else begin

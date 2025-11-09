@@ -23,8 +23,6 @@ integer i = 0;
 reg [EXP_W : 0] shift_counter = 0;
 
 // assign GRS = em3[2 + MANTISA_W : MANTISA_W];
-assign out_sign = fv1.GetSign() ^ fv2.GetSign();
-
 
 typedef enum 
 {
@@ -48,6 +46,8 @@ DivState calc_state = Idle;
 
 FP_Class #(.EXP_W(EXP_W), .MANTISA_W(MANTISA_W)) fv1(v1);
 FP_Class #(.EXP_W(EXP_W), .MANTISA_W(MANTISA_W)) fv2(v2);
+
+assign out_sign = fv1.GetSign() ^ fv2.GetSign();
 
 `define EXIT_DIV \
         calc_state <= Idle; \

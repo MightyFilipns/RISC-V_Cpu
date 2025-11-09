@@ -7,100 +7,128 @@ parameter MANTISA_W = 23;
 localparam BIT_WIDTH = EXP_W + MANTISA_W + 1;
 input `FP_ARG value;
 
-function static `FP_ARG GetInfinity(input reg sign);
-    return {sign, {EXP_W{1'b1}}, {(MANTISA_W){1'b0}} };
+`FP_ARG retv = 0;
+
+wire [MANTISA_W - 1 : 0] internal_mantissa = value[MANTISA_W - 1 : 0];
+wire [EXP_W - 1 : 0] internal_exp = value[MANTISA_W + EXP_W - 1 : MANTISA_W];
+
+
+reg retb = 0;
+
+reg [MANTISA_W - 1 : 0] ret2 = 0;
+
+function automatic `FP_ARG GetInfinity(input reg sign);
+    retv = {sign, {EXP_W{1'b1}}, {(MANTISA_W){1'b0}} };
+    GetInfinity = retv;
 endfunction
 
-function static `FP_ARG GetLargestFiniteNumber(input reg sign);
-    return { sign, {(EXP_W - 1){1'b1}}, 1'b0, {(MANTISA_W){1'b1}} };
+function `FP_ARG GetLargestFiniteNumber(input reg sign);
+    retv =  { sign, {(EXP_W - 1){1'b1}}, 1'b0, {(MANTISA_W){1'b1}} };
+    GetLargestFiniteNumber = retv;
 endfunction
 
-function static `FP_ARG GetSNAN();
-    return { 1'b0, {EXP_W{1'b1}},  2'b01, {(MANTISA_W - 2){1'b0}}};
+function `FP_ARG GetSNAN();
+    retv =  { 1'b0, {EXP_W{1'b1}},  2'b01, {(MANTISA_W - 2){1'b0}}};
+    GetSNAN = retv;
 endfunction
 
-function static `FP_ARG GetQNAN();
-    return { 1'b0, {EXP_W{1'b1}}, 2'b10, {(MANTISA_W - 2){1'b0}}};
+function `FP_ARG GetQNAN();
+    retv =  { 1'b0, {EXP_W{1'b1}}, 2'b10, {(MANTISA_W - 2){1'b0}}};
+    GetQNAN = retv;
 endfunction
 
 function `FP_ARG AbsoluteValue();
-    return value & {1'b0, {BIT_WIDTH-1{1'b1}}}; // Set the sign to zero
+    retv =  value & {1'b0, {BIT_WIDTH-1{1'b1}}}; // Set the sign to zero
+    AbsoluteValue = retv;
 endfunction
 
 function automatic GetSign();
-    return value[BIT_WIDTH - 1];
+    retb =  value[BIT_WIDTH - 1];
+    GetSign = retb;
 endfunction
 
 function automatic [EXP_W - 1 : 0] GetExp();
-    return value[MANTISA_W + EXP_W - 1 : MANTISA_W];
+    retv =  value[MANTISA_W + EXP_W - 1 : MANTISA_W];
+    GetExp = retv;
 endfunction
 
 function automatic [MANTISA_W - 1 : 0] GetMantissa();
-    return value[MANTISA_W - 1 : 0];
+    ret2 =  value[MANTISA_W - 1 : 0];
+    GetMantissa = ret2;
 endfunction
 
 function automatic IsNaN();
-    return (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() != 0);
+    retb =  (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() != 0);
+    IsNaN = retb;
 endfunction
 
 function automatic IsSignalingNaN();
-    return (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() != 0) && !GetMantissa()[MANTISA_W - 1];
+    retb =  (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() != 0) && internal_mantissa[MANTISA_W - 1];
+    IsSignalingNaN = retb;
 endfunction
 
 function automatic IsQuietNaN();
-    return (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() != 0) && GetMantissa()[MANTISA_W - 1];
+    retb =  (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() != 0) && internal_mantissa[MANTISA_W - 1];
+    IsQuietNaN = retb;
 endfunction
 
 function automatic IsInfinity();
-    return (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() == 0);
+    retb =  (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() == 0);
+    IsInfinity = retb;
 endfunction
 
 function automatic IsPositiveInfinity();
-    return (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() == 0) && (GetSign() == 0);
+    retb =  (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() == 0) && (GetSign() == 0);
+    IsPositiveInfinity = retb;
 endfunction
 
 function automatic IsNegativeInfinity();
-    return (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() == 0) && (GetSign() == 1);
+    retb =  (GetExp() == (2 ** EXP_W) - 1) && (GetMantissa() == 0) && (GetSign() == 1);
+    IsNegativeInfinity = retb;
 endfunction
 
 function automatic IsSubnormal();
-    return (GetExp() == 0) && (GetMantissa() != 0);
+    retb =  (GetExp() == 0) && (GetMantissa() != 0);
+    IsSubnormal = retb;
 endfunction
 
 function automatic IsZero();
-    return (GetExp() == 0) && (GetMantissa() == 0);
+    retb =  (GetExp() == 0) && (GetMantissa() == 0);
+    IsZero = retb;
 endfunction
 
 function automatic IsFiniteNumberNonZero();
-    return !IsInfinity() && !IsNaN() && !IsZero();
+    retb =  !IsInfinity() && !IsNaN() && !IsZero();
+    IsFiniteNumberNonZero = retb;
 endfunction
 
 function automatic IsFiniteNumber();
-    return !IsInfinity() && !IsNaN();
+    retb =  !IsInfinity() && !IsNaN();
+    IsFiniteNumber = retb;
 endfunction
 
 function `FP_ARG HandleOverFlow(input reg [2:0] a_round_mode, reg sign);
 unique case (a_round_mode)
     `RM_TO_NEAREST_EVEN: begin
-       return GetInfinity(sign);
+       HandleOverFlow = GetInfinity(sign);
     end
     `RM_TOWARDS_ZERO: begin
-        return GetLargestFiniteNumber(sign);
+        HandleOverFlow =  GetLargestFiniteNumber(sign);
     end
     `RM_ROUND_UP: begin
         if(!sign)
-            return GetInfinity(0);
+            HandleOverFlow = GetInfinity(0);
         else
-            return GetLargestFiniteNumber(1);
+            HandleOverFlow = GetLargestFiniteNumber(1);
     end
     `RM_ROUND_DOWN: begin
         if(sign)
-            return GetInfinity(1);
+            HandleOverFlow = GetInfinity(1);
         else
-            return GetLargestFiniteNumber(0);
+            HandleOverFlow = GetLargestFiniteNumber(0);
     end
     `RM_TO_NEAREST_MAX_MAG: begin
-        return 0; // FIX
+        HandleOverFlow =  0; // FIX
     end
     default: $display("Rounding mode not implemented %d", a_round_mode);
 endcase

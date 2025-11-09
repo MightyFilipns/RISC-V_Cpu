@@ -1,5 +1,5 @@
 `include "Defines.v"
-`include "FP_Class.v"
+// `include "FP_Class.v"
 
 module FP_SQRT(clk, done, value, result, reset, flags, rounding_mode);
 parameter EXP_W = 8;

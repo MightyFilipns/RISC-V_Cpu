@@ -1,5 +1,5 @@
 `include "Defines.v"
-`include "FP_Class.v"
+// `include "FP_Class.v"
 `ifndef FP_ROUNDING_GUARD
 `define FP_ROUNDING_GUARD
 module FP_rounding(clk, enable, value, out_value, rounding_mode, GRS, done, flags);
@@ -18,6 +18,8 @@ output reg [4 : 0] flags;
 reg [MANTISA_W + 1 : 0] mantissa = 0;
 reg [EXP_W - 1 : 0] exp = 0;
 
+wire [MANTISA_W + 1 : 0] shifted_m = mantissa >> 1;
+
 FP_Class #(EXP_W, MANTISA_W) vCls (value);
 
 wire vsign;
@@ -25,6 +27,8 @@ wire[MANTISA_W - 1 : 0] final_mantissa;
 
 assign vsign = vCls.GetSign();
 assign final_mantissa = mantissa[MANTISA_W - 1 : 0];
+
+
 
 typedef enum bit[1 : 0]
 {
@@ -94,7 +98,7 @@ if(enable) begin
                 flags[`FP_FLG_OF] <= 1;
             end
             end else if(exp >= 1)
-                out_value <= {vsign, exp + 1'b1, {mantissa >> 1}[MANTISA_W - 1 : 0]};
+                out_value <= {vsign, exp + 1'b1, shifted_m[MANTISA_W - 1 : 0]};
             else // exp == 0
                 out_value <= {vsign, {{EXP_W - 1{1'b0}}, 1'b1}, final_mantissa};
         end
