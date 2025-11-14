@@ -1,17 +1,21 @@
 // `define XLEN 64
 // `define REGLEN `XLEN - 1
 
-module ALU_handler(clock, current_insn, reg_index1, reg_index2, reg1, reg2, reset, done);
+module ALU_handler(clock, current_insn, reg_index1, reg_index2, reg1, reg2, reset, PC, out_reg, to_write, done);
 `include "../Defines.v"
 input wire clock;
 input wire [31 : 0] current_insn;
 output wire [4 : 0] reg_index1;
 output wire [4 : 0] reg_index2;
+output wire [4 : 0] out_reg;
+output wire [`XLEN : 0] to_write;
 input wire [`XLEN : 0] reg1;
 input wire [`XLEN : 0] reg2;
 input wire reset;
+input wire[63:0] PC;
 output reg done;
 
+wire[63:0] u_imm = { {12{1'b0}}, current_insn[31:12], {32{current_insn[31]}} };
 wire[2:0] f3 = current_insn[14:12];
 wire[4:0] insn_reg1 = current_insn[19:15];
 wire[7:0] op_code = current_insn[7:0];
@@ -85,12 +89,27 @@ function void DecodeALU_func;
         `REG_REG: DecodeREG_REG();
         `WIDE_IMM_REG: DecodeWideREG_REG();
         `WIDE_REG_REG: DecodeWideREG_REG();
-        `LUI: begin end // TODO: implement
+        `LUI: DecodeLUI();
         `AUIPC: begin end
     endcase
     reset_alu <= 1;
 endfunction
 
+function void DecodeLUI();
+    alu_32 <= 0;
+    alu_op <= OpAdd;
+    reg_index1 <= reg_source1;
+    IsInp2Const <= 1;
+    inp2_const <= 0;
+endfunction
+
+function void DecodeAUIPC();
+    alu_32 <= 0;
+    alu_op <= OpAdd;
+    reg_index1 <= reg_source1;
+    IsInp2Const <= 1;
+    inp2_const <= PC;
+endfunction
 
 // WIDE handlers
 function void DecodeWideREG_REG();

@@ -9,7 +9,7 @@ input wire [63:0] val1;
 input wire [63:0] val2;
 input wire val1_signed;
 input wire val2_signed;
-input wire[1 : 0] operation;
+input wire[3 : 0] operation;
 input wire return_high_bits;
 input wire reset;
 input wire return_32bit;
@@ -17,8 +17,7 @@ output reg[63:0] outval;
 output reg done;
 
 // redo
-reg is_result_negative = 0;
-
+reg is_result_negative;
 
 wire is_signed_res = val1_signed | val2_signed;
 wire [63:0] mask32bit = return_32bit ? 64'h0000_0000_FFFF_FFFF : 64'hFFFF_FFFF_FFFF_FFFF;
