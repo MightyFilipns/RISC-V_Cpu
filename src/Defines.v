@@ -156,12 +156,14 @@
 `define FP_ARG_WIRE wire [BIT_WIDTH - 1 : 0]
 `define FP_ROUNDING_MODE_SIZE [2 : 0]
 
+`define XLEN 64
+`define REGLEN `XLEN - 1
+
 // FP flags indexes
 `define FP_FLG_NX 0
 `define FP_FLG_UF 1
 `define FP_FLG_OF 2
 `define FP_FLG_DZ 3
 `define FP_FLG_NV 4
-
 
 `endif

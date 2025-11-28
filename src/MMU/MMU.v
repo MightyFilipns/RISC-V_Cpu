@@ -1,0 +1,111 @@
+module MMU(clock, current_insn, rs1_v, rs2_v, do_load, do_store, eff_addr, read_value, DataSize, write_value, reset, load_done, out_val, done, write_to_rd, illegal_insn, clear_illegal);
+`include "Defines.v"
+input wire clock;
+input wire [31 : 0] current_insn;
+input wire [`REGLEN : 0] rs1_v;
+input wire [`REGLEN : 0] rs2_v;
+output reg [`REGLEN : 0] out_val;
+input wire [`REGLEN : 0] read_value;
+output reg [`REGLEN : 0] eff_addr;
+output reg do_load;
+output reg [7:0] DataSize;
+input wire reset;
+output reg done;
+output reg do_store;
+output reg [`REGLEN : 0] write_value;
+input wire load_done;
+output reg write_to_rd;
+output reg illegal_insn;
+input wire clear_illegal;
+
+wire [63:0] i_imm = {current_insn[31:20], {52{current_insn[31]}} };
+wire [63:0] s_imm = {current_insn[11:7], current_insn[31:25], {52{current_insn[31]}} };
+
+wire [2:0] func3 = current_insn[14:12];
+
+typedef enum bit[2:0]
+{
+    Idle,
+    SetDataSize,
+    WaitForMem
+} MMU_state_e;
+
+MMU_state_e state = Idle;
+
+always @(posedge clock) begin
+    if(do_store)
+        do_store <= 0;
+    if (do_load)
+        do_load <= 0;
+    if(done)
+        done <= 0;
+    if(reset)
+        state <= SetDataSize;
+    if(clear_illegal)
+        illegal_insn <= 0;
+    else
+    unique case(state)
+        Idle: begin end
+        SetDataSize: HandleDataSize();
+        WaitForMem: WaitMem();
+    endcase
+end
+
+function void WaitMem();
+    if (load_done) begin
+        unique case (func3)
+            `LB: out_val <= { read_value[7:0], {56{read_value[7]}} };
+            `LH: out_val <= { read_value[15:0], {48{read_value[15]}} };
+            `LW: out_val <= { read_value[31:0], {32{read_value[31]}} };
+            `LD: out_val <= read_value;
+            `LBU: out_val <= read_value & 'h000000FF;
+            `LHU: out_val <= read_value & 'h0000FFFF;
+            `LWU: out_val <= read_value & 64'hFFFFFFFF;
+        endcase
+        done <= 1;
+        state <= Idle;
+    end
+
+    // TODO: add store_done
+    if (do_store)
+        state <= Idle;
+endfunction
+
+function void HandleDataSize();
+    state <= WaitForMem;
+    unique case(current_insn[6:0])
+    `LOAD: HandleLoad();
+    `STORE: HandleStore();
+    default: begin state <= Idle; illegal_insn <= 1; end
+    endcase
+endfunction
+
+function void HandleLoad();
+    do_load <= 1;
+    eff_addr <= rs1_v + i_imm;
+    unique case(func3)
+    `LB: DataSize <= 8;
+    `LBU: DataSize <= 8;
+    `LH: DataSize <= 16;
+    `LHU: DataSize <= 16;
+    `LW: DataSize <= 32;
+    `LWU: DataSize <= 32;
+    `LD: DataSize <= 64;
+    endcase
+    write_to_rd <= 1;
+endfunction
+
+function void HandleStore();
+    eff_addr <= rs1_v + s_imm;
+    unique case(func3)
+    `SB: DataSize <= 8;
+    `SH: DataSize <= 16;
+    `SW: DataSize <= 32;
+    `SD: DataSize <= 64;
+    endcase
+    write_value <= rs2_v;
+    do_store <= 1;
+    write_to_rd <= 0;
+endfunction
+
+endmodule

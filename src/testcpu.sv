@@ -11,9 +11,6 @@ module testcpu
 // `include "ControlStatusRegisters.v"
 // `include "FloatingPoint.v"
 
-`define XLEN 64
-`define REGLEN `XLEN - 1
-
 `define FETCH 0
 `define DECODE 1
 `define EXE 2
@@ -53,7 +50,7 @@ reg[`REGLEN:0] s_imm;
 
 reg[`REGLEN:0] NewRDVal = 0;
 reg write_to_rd = 0;
-reg [`REGLEN:0] a_ToDecode;
+wire [`REGLEN:0] a_ToDecode;
 
 reg[31:0] bit32_temp = 0;
 
@@ -63,6 +60,8 @@ reg[`REGLEN:0] reservation_set = 0;
 
 reg AMO_stage = 0;
 reg StallEXE = 0;
+
+assign a_ToDecode = a_ReadResult;
 
 always @(posedge a_Clock) begin
     unique case (decode_state)
@@ -106,7 +105,7 @@ end
 
 task DecodeInsn();
     // In this state the a_ReadResult is always the next insn
-    a_ToDecode = a_ReadResult;
+    // a_ToDecode = a_ReadResult;
     insn <= a_ToDecode[0+:7];
     // R type
     ris_rd <= a_ToDecode[11:7];
@@ -266,20 +265,20 @@ endtask
 
 task ExecuteWRRMExt();
     unique case (ris_funct3)
-        `MUL: bit32_temp <= registers[ris_rs1][31:0] * registers[ris_rs2][31:0];
+        `MUL: bit32_temp <= 0;// registers[ris_rs1][31:0] * registers[ris_rs2][31:0];
         `DIV: begin
             if (registers[ris_rs2][31:0] == 0)
             bit32_temp <= -1;
             else if (registers[ris_rs1][31:0] == 'h80_00_00_00 && registers[ris_rs2][31:0] == -1)  // Special case Overflow
                 bit32_temp <= 'h80_00_00_00;
             else
-            bit32_temp <= $signed(registers[ris_rs1][31:0]) / $signed(registers[ris_rs2][31:0]);
+            bit32_temp <= 0;// $signed(registers[ris_rs1][31:0]) / $signed(registers[ris_rs2][31:0]);
         end
         `DIVU: begin
             if (registers[ris_rs2][31:0] == 0)
                 bit32_temp <= -1;
             else
-                bit32_temp <= $unsigned(registers[ris_rs1][31:0]) / $unsigned(registers[ris_rs2][31:0]);
+                bit32_temp <= 0;// $unsigned(registers[ris_rs1][31:0]) / $unsigned(registers[ris_rs2][31:0]);
         end
         `REM: begin
             if (registers[ris_rs2][31:0] == 0)
@@ -287,13 +286,13 @@ task ExecuteWRRMExt();
             else if (registers[ris_rs1][31:0] == 'h80_00_00_00 && registers[ris_rs2][31:0] == -1)  // Special case Overflow
                 bit32_temp <= 0;
             else
-                bit32_temp <= $signed(registers[ris_rs1][31:0]) % $signed(registers[ris_rs2][31:0]);
+                bit32_temp <= 0;// $signed(registers[ris_rs1][31:0]) % $signed(registers[ris_rs2][31:0]);
         end
         `REMU: begin
             if (registers[ris_rs2][31:0] == 0)
                 bit32_temp <= registers[ris_rs1][31:0];
             else
-                bit32_temp <= $unsigned(registers[ris_rs1][31:0]) % $unsigned(registers[ris_rs2][31:0]);
+                bit32_temp <= 0;// $unsigned(registers[ris_rs1][31:0]) % $unsigned(registers[ris_rs2][31:0]);
         end
     endcase
 endtask
@@ -305,13 +304,13 @@ unique case (ris_funct3)
         bit32_temp <= i_imm[31:0] + registers[ris_rs1][31:0];
     end
     `SLL: begin
-        bit32_temp <= registers[ris_rs1][31:0] << i_imm[4:0];
+        bit32_temp <= 0; //registers[ris_rs1][31:0] << i_imm[4:0];
     end
     `SRL_SRA: begin
         if (a_ToDecode[30]) begin
-            bit32_temp <= $signed(registers[ris_rs1][31:0]) >>> i_imm[4:0];
+            bit32_temp <= 0; //$signed(registers[ris_rs1][31:0]) >>> i_imm[4:0];
         end else begin
-            bit32_temp <= registers[ris_rs1][31:0] >> i_imm[4:0];
+            bit32_temp <= 0; // registers[ris_rs1][31:0] >> i_imm[4:0];
         end
     end
     endcase
@@ -324,19 +323,19 @@ task ExecuteWideRegImm();
     unique case (ris_funct3)
     `ADD_SUB: begin
         if (a_ToDecode[30]) begin
-            bit32_temp <= registers[ris_rs1][31:0] - registers[ris_rs2][31:0];
+            bit32_temp <= registers[ris_rs1][31:0] - i_imm[31:0];
         end else begin
-            bit32_temp <= registers[ris_rs1][31:0] + registers[ris_rs2][31:0];
+            bit32_temp <= registers[ris_rs1][31:0] + i_imm[31:0];
         end
     end
     `SLL: begin
-        bit32_temp <= registers[ris_rs1][31:0] << registers[ris_rs2][31:0];
+        bit32_temp <= 0; // registers[ris_rs1][31:0] << registers[ris_rs2][31:0];
     end
     `SRL_SRA: begin
         if (a_ToDecode[30]) begin
-            bit32_temp <= registers[ris_rs1][31:0] >>> registers[ris_rs2][31:0];
+            bit32_temp <= 0; // registers[ris_rs1][31:0] >>> registers[ris_rs2][31:0];
         end else begin
-            bit32_temp <= registers[ris_rs1][31:0] >> registers[ris_rs2][31:0];
+            bit32_temp <= 0; // registers[ris_rs1][31:0] >> registers[ris_rs2][31:0];
         end
     end
     endcase
@@ -372,13 +371,13 @@ task ExecuteRegImm();
         NewRDVal <= registers[ris_rs1] ^ i_imm;
     end
     `SLL: begin
-        NewRDVal <= registers[ris_rs1] << i_imm[5:0];
+        NewRDVal <= 0; // registers[ris_rs1] << i_imm[5:0];
     end
     `SRL_SRA: begin
         if (a_ToDecode[30]) begin
-            NewRDVal <= $signed(registers[ris_rs1]) >>> i_imm[5:0];
+            NewRDVal <= 0; // $signed(registers[ris_rs1]) >>> i_imm[5:0];
         end else begin
-            NewRDVal <= registers[ris_rs1] >> i_imm[5:0];
+            NewRDVal <= 0; // registers[ris_rs1] >> i_imm[5:0];
         end
     end
     endcase
@@ -412,9 +411,9 @@ task ExecuteBaseRegReg();
     end
     `SRL_SRA: begin
         if (a_ToDecode[30]) begin
-            NewRDVal <= registers[ris_rs1] >>> registers[ris_rs2];
+            NewRDVal <= 0; // registers[ris_rs1] >>> registers[ris_rs2];
         end else begin
-            NewRDVal <= registers[ris_rs1] >> registers[ris_rs2];
+            NewRDVal <= 0; // registers[ris_rs1] >> registers[ris_rs2];
         end
     end
     `SLT: begin
@@ -446,7 +445,7 @@ task ExecuteMExtRegReg();
     reg [127:0] b;
     $display("M ext vals %d, %d", registers[ris_rs1], registers[ris_rs2]);
     unique case (ris_funct3)
-    `MUL: NewRDVal <= registers[ris_rs1] * registers[ris_rs2];
+    // `MUL: NewRDVal <= registers[ris_rs1] * registers[ris_rs2];
     `MULH: begin
         a[63:0] <= registers[ris_rs1];
         a[127:64] <= {64{registers[ris_rs1][63]}};
@@ -477,13 +476,13 @@ task ExecuteMExtRegReg();
         else if (registers[ris_rs1] == 'h80_00_00_00_00_00_00_00 && registers[ris_rs2] == -1)  // Special case Overflow
             NewRDVal <= 'h80_00_00_00_00_00_00_00;
         else
-            NewRDVal <= $signed(registers[ris_rs1]) / $signed(registers[ris_rs2]);
+            NewRDVal <= 0;// $signed(registers[ris_rs1]) / $signed(registers[ris_rs2]);
     end
     `DIVU: begin
         if (registers[ris_rs2] == 0)
             NewRDVal <= -1;
         else
-            NewRDVal <= $unsigned(registers[ris_rs1]) / $unsigned(registers[ris_rs2]);
+            NewRDVal <= 0;// $unsigned(registers[ris_rs1]) / $unsigned(registers[ris_rs2]);
     end
     `REM: begin
         if (registers[ris_rs2] == 0)
@@ -491,13 +490,13 @@ task ExecuteMExtRegReg();
         else if (registers[ris_rs1] == 'h80_00_00_00_00_00_00_00 && registers[ris_rs2] == -1)  // Special case Overflow
             NewRDVal <= 0;
         else
-            NewRDVal <= $signed(registers[ris_rs1]) % $signed(registers[ris_rs2]);
+            NewRDVal <= 0;// $signed(registers[ris_rs1]) % $signed(registers[ris_rs2]);
     end
     `REMU: begin
         if (registers[ris_rs2] == 0)
             NewRDVal <= registers[ris_rs1];
         else
-            NewRDVal <= $unsigned(registers[ris_rs1]) % $unsigned(registers[ris_rs2]);
+            NewRDVal <= 0;// $unsigned(registers[ris_rs1]) % $unsigned(registers[ris_rs2]);
         end
     endcase
 endtask

@@ -155,7 +155,7 @@ int main(int argc, char **argv)
 
 	int f = 0;
 
-	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Basic-Types-Inputs.fptest";
+	const char * fptest = "/run/media/Filip/E_Volume/programming/verilog/ieee754-test-suite/Corner-Rounding.fptest";
 
 	Verilated::traceEverOn(true);
 	// Initialize Verilators variables

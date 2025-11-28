@@ -48,8 +48,7 @@ function automatic GetSign();
 endfunction
 
 function automatic [EXP_W - 1 : 0] GetExp();
-    retv =  value[MANTISA_W + EXP_W - 1 : MANTISA_W];
-    GetExp = retv;
+    GetExp = value[MANTISA_W + EXP_W - 1 : MANTISA_W];
 endfunction
 
 function automatic [MANTISA_W - 1 : 0] GetMantissa();

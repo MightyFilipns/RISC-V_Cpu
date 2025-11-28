@@ -2,7 +2,7 @@
 
 // TODO: add 32bit mode
 module ALU(clk, val1, val2, val1_signed, val2_signed, outval, operation, done, reset, return_32bit, return_high_bits);
-`include "../Defines.v"
+`include "Defines.v"
 
 input wire clk;
 input wire [63:0] val1;
@@ -13,7 +13,7 @@ input wire[3 : 0] operation;
 input wire return_high_bits;
 input wire reset;
 input wire return_32bit;
-output reg[63:0] outval;
+output reg[`REGLEN : 0] outval;
 output reg done;
 
 // redo
@@ -31,6 +31,23 @@ reg[63:0] unsigned_val2 = 0;
 reg[127:0] unsigned_result = 0;
 
 // reg[6:0] index = 0;
+
+typedef enum bit[3 : 0]
+{
+    OpMul,
+    OpDiv,
+    OpMod,
+    OpShiftRight,
+    OpShiftRightArthimetic,
+    OpShiftLeft,
+    OpAdd,
+    OpSub,
+    OpSetLessThan,
+    OpSetLessThanUnsigned,
+    OpAnd,
+    OpOr,
+    OpXor
+} alu_op_mode_e;
 
 wire[63:0] bits_to_return = return_high_bits ? unsigned_result[127:64] : unsigned_result[63:0];
 
@@ -86,6 +103,7 @@ always @(posedge clk) begin
     OpAnd: outval <= val1 & val2;
     OpOr: outval <= val1 | val2;
     OpXor: outval <= val1 ^ val2;
+    default: $stop(); // Throw error
     endcase
         state <= Finalize;
     end

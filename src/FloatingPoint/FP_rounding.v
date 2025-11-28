@@ -28,8 +28,6 @@ wire[MANTISA_W - 1 : 0] final_mantissa;
 assign vsign = vCls.GetSign();
 assign final_mantissa = mantissa[MANTISA_W - 1 : 0];
 
-
-
 typedef enum bit[1 : 0]
 {
     SetVars,

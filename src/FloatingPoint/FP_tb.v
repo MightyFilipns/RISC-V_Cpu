@@ -1,4 +1,3 @@
-// `include "FP_Comparer"
 
 typedef enum
 {
