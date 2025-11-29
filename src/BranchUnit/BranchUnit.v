@@ -1,4 +1,4 @@
-module BranchUnit(clock, current_insn, reg1, reg2, reset, PC, new_PC, new_Rd, write_rd, /*dest_reg,*/ done, illegal_insn, clear_illegal);
+module BranchUnit(clock, current_insn, reg1, reg2, reset, PC, new_PC, new_Rd, write_rd, done, illegal_insn, clear_illegal);
 `include "Defines.v"
 input wire clock;
 input wire [31 : 0] current_insn;
@@ -12,19 +12,14 @@ output reg [63 : 0] new_Rd;
 output reg write_rd;
 output reg illegal_insn;
 input wire clear_illegal;
-// output reg [4 : 0] dest_reg;
 
-wire [4:0] rd = current_insn[11:7];
-wire [63:0] i_imm = {current_insn[31:20], {52{current_insn[31]}} };
-wire [63:0] j_imm = {1'b0, current_insn[11:8], current_insn[30:25], current_insn[7], {52{current_insn[31]}} };
-wire [63:0] branch_offset = {1'b0, current_insn[11:8], current_insn[30:25], current_insn[7], {52{current_insn[31]}}};
+wire [63:0] i_imm = { {52{current_insn[31]}}, current_insn[31:20]};
+wire [63:0] b_imm = { {52{current_insn[31]}}, current_insn[7], current_insn[30:25], current_insn[11:8], 1'b0 };
+wire [63:0] j_imm = { {44{current_insn[31]}}, current_insn[19:12], current_insn[20], current_insn[30:21], 1'b0};
+
 wire LessU = reg1 < reg2;
 wire LessS = $signed(reg1) < $signed(reg2);
 wire Equal = reg1 == reg2;
-
-reg should_branch;
-// assign new_PC = should_branch ? PC + branch_offset : PC;
-// assign write_rd = current_insn[6:0] == `JALR || current_insn[6:0] == `JAL;
 
 typedef enum bit[1 : 0]
 {
@@ -51,23 +46,33 @@ end
 function void HandleJALR();
     new_PC <= (reg1 + i_imm) & ~1;
     new_Rd <= PC + 4;
+    done <= 1;
 endfunction
 
 function void HandleJAL();
     new_PC <= PC + j_imm;
     new_Rd <= PC + 4;
+    done <= 1;
 endfunction
 
 function void HandleBranchInsn();
+    if(ReturnShouldBranch())
+        new_PC <= PC + b_imm;
+    else
+        new_PC <= PC + 4;
+
+    done <= 1;
+endfunction
+
+function bit ReturnShouldBranch();
     unique case(current_insn[14:12])
-    `BEQ: should_branch <= Equal;
-    `BNE: should_branch <= !Equal;
-    `BGE: should_branch <= !(LessS || Equal);
-    `BGEU: should_branch <= !(LessU || Equal);
-    `BLT: should_branch <= LessS;
-    `BLTU: should_branch <= LessU;
+    `BEQ: return Equal;
+    `BNE: return !Equal;
+    `BGE: return !(LessS || Equal);
+    `BGEU: return !(LessU || Equal);
+    `BLT: return LessS;
+    `BLTU: return LessU;
     endcase
-    new_PC <= PC + branch_offset;
 endfunction
 
 endmodule

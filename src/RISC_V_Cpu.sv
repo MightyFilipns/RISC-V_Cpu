@@ -7,47 +7,61 @@ output reg do_store;
 output reg [`REGLEN : 0] write_value;
 input wire load_done;
 input wire [`REGLEN : 0] read_value;
-output reg [`REGLEN : 0] eff_addr;
-output reg do_load;
+output wire [`REGLEN : 0] eff_addr;
+output wire do_load;
 output reg [7:0] DataSize;
 
+// CPU registers
 reg [`REGLEN : 0] registers[32];
 reg [`REGLEN : 0] PC;
-
 reg [31:0] current_insn;
 
-reg [`REGLEN : 0] t1 = 0;
-reg [`REGLEN : 0] t2 = 0;
+reg [`REGLEN : 0] fetch_eff_addr;
+
+// Out vals
+reg [`REGLEN : 0] mmu_val;
+reg [`REGLEN : 0] alu_val;
+reg [`REGLEN : 0] bu_val;
+reg [`REGLEN : 0] new_pc_bu;
+
+// Temp registers
+reg [`REGLEN : 0] t1;
+reg [`REGLEN : 0] t2;
 
 // MMU
 reg [`REGLEN : 0] out_val = 0;
-// wire do_load;
-// wire do_store;
-// reg load_done;
-
+reg mmu_do_load = 0;
+reg fetch_do_load;
 reg write_to_rd;
+reg [`REGLEN : 0] mmu_eff_addr;
 
+// Flags
 wire mmu_done;
 wire alu_done;
 wire bu_done;
-reg submodule_reset = 0;
+reg submodule_reset;
 
 // Illegal insrtuctions flags fomrn subsystems
 wire ill_alu;
 wire ill_mmu;
 wire ill_bu;
 
-reg clear_illegal = 0;
-// reg [`REGLEN : 0] eff_addr_mmu = 0;
-// reg [`REGLEN : 0] read_value_mmu = 0;
-// reg [7:0] DataSizeMMU = 0;
-//  wire [`REGLEN : 0] write_value_mmu;
-
-wire [4:0] rd = current_insn[11:7];
+reg clear_illegal;
 
 // Uses read_value instead of current_insn bcs in the DECODE setup current_isns isn't set yet
 wire[4:0] reg_source1 = read_value[19:15];
 wire[4:0] reg_source2 = read_value[24:20];
+wire [4:0] rd = current_insn[11:7];
+
+assign do_load = mmu_do_load | fetch_do_load;
+assign eff_addr = fetch_do_load ? fetch_eff_addr : mmu_eff_addr;
+
+`ifndef SYNTHESIS
+initial registers[2] = 2500;  // Stack pointer
+initial registers[1] = 1500;  // Return pointer
+initial registers[10] = 5;  // First func argument  b
+initial registers[11] = 6;  // Second func argument f
+`endif
 
 typedef enum bit[3:0]
 {
@@ -66,13 +80,13 @@ MMU mmu(
     .current_insn(current_insn),
     .rs1_v(t1),
     .rs2_v(t2),
-    .out_val(out_val),
-    .do_load(do_load),
+    .out_val(mmu_val),
+    .do_load(mmu_do_load),
     .do_store(do_store),
     .load_done(load_done),
     .done(mmu_done),
     .reset(submodule_reset),
-    .eff_addr(eff_addr),
+    .eff_addr(mmu_eff_addr),
     .read_value(read_value),
     .DataSize(DataSize),
     .write_value(write_value),
@@ -87,7 +101,7 @@ ALU_handler aluh(
     .reg1(t1),
     .reg2(t2),
     .reset(submodule_reset),
-    .to_write(out_val),
+    .to_write(alu_val),
     .write_to_rd(write_to_rd),
     .PC(PC),
     .done(alu_done),
@@ -104,8 +118,8 @@ BranchUnit bu(
     .reset(submodule_reset),
     .done(bu_done),
     .write_rd(write_to_rd),
-    .new_Rd(out_val),
-    .new_PC(PC),
+    .new_Rd(bu_val),
+    .new_PC(new_pc_bu),
     .illegal_insn(ill_bu),
     .clear_illegal(clear_illegal)
 );
@@ -114,16 +128,16 @@ always @(posedge clock) begin
     unique case(state)
     Fetch: begin
         clear_illegal <= 0;
-        do_load <= 1;
+        fetch_do_load <= 1;
         do_store <= 0;
         DataSize <= 32;
-        eff_addr <= PC;
+        fetch_eff_addr <= PC;
         state <= Decode;
     end
     Decode: begin
         // Wait until data is retrived
         if(load_done) begin
-            do_load <= 0;
+            fetch_do_load <= 0;
             current_insn <= read_value[31 : 0];
             t1 <= registers[reg_source1];
             t2 <= registers[reg_source2];
@@ -131,6 +145,7 @@ always @(posedge clock) begin
         end
     end
     EXE_RESET: begin
+        $display("Insn: %X", current_insn);
         submodule_reset <= 1;
         state <= Execute;
     end
@@ -138,17 +153,31 @@ always @(posedge clock) begin
         if(ill_alu & ill_bu & ill_mmu) begin
             // No subsystem managed to parse the insn
             clear_illegal <= 1;
-            $stop();
+            `ifndef SYNTHESIS
+                $stop();
+            `endif
         end
         submodule_reset <= 0;
-        if(mmu_done | alu_done | bu_done)
+        // TODO: only one can be active at the same time. Check this.
+        if(mmu_done | alu_done | bu_done) begin
+            if (mmu_done)
+                out_val <= mmu_val;
+            if (alu_done)
+                out_val <= alu_val;
+            if (bu_done)
+                out_val <= bu_val;
             state <= WriteBack;
+        end
     end
     WriteBack: begin
         clear_illegal <= 1;
-        if(write_to_rd && rd != 0)
+        if(write_to_rd && rd != 0) begin
             registers[rd] <= out_val;
-        PC <= PC + 4;
+        end
+        if(PC != new_pc_bu & ~ill_bu)
+            PC <= new_pc_bu;
+        else
+            PC <= PC + 4;
         state <= Fetch;
     end
     endcase

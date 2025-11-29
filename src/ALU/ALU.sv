@@ -103,7 +103,7 @@ always @(posedge clk) begin
     OpAnd: outval <= val1 & val2;
     OpOr: outval <= val1 | val2;
     OpXor: outval <= val1 ^ val2;
-    default: $stop(); // Throw error
+    default: begin end
     endcase
         state <= Finalize;
     end

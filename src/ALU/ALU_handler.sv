@@ -5,9 +5,6 @@ module ALU_handler(clock, current_insn,/* reg_index1, reg_index2,*/ reg1, reg2, 
 `include "Defines.v"
 input wire clock;
 input wire [31 : 0] current_insn;
-//output wire [4 : 0] reg_index1;
-//output wire [4 : 0] reg_index2;
-//output wire [4 : 0] out_reg;
 output wire [`REGLEN : 0] to_write;
 input wire [`REGLEN : 0] reg1;
 input wire [`REGLEN : 0] reg2;
@@ -18,22 +15,13 @@ output reg write_to_rd;
 output reg illegal_insn;
 input wire clear_illegal;
 
-wire[63:0] u_imm = { {12{1'b0}}, current_insn[31:12], {32{current_insn[31]}} };
 wire[2:0] f3 = current_insn[14:12];
-// wire[4:0] insn_reg1 = current_insn[19:15];
 wire[6:0] op_code = current_insn[6:0];
-
-wire[4:0] reg_source1 = current_insn[19:15];
-wire[4:0] reg_source2 = current_insn[24:20];
-// wire[4:0] reg_dest = current_insn[11:7];
-
 
 reg IsInp2Const = 0;
 reg [63:0] inp2_const = 0;
 
 wire [63:0] alu_input2 = IsInp2Const ? inp2_const : reg2;
-
-// wire [63:0] alu_out;
 
 reg input_signed1 = 0;
 reg input_signed2 = 0;
@@ -105,8 +93,6 @@ else
         WaitALU: begin
             reset_alu <= 0;
             if (done_alu) begin
-                // to_write <= alu_out;
-                // out_reg <= reg_dest;
                 write_to_rd <= 1;
                 state <= Idle;
                 done <= 1;
@@ -115,23 +101,30 @@ else
     endcase
 end
 function void DecodeALU_func;
-    unique case(op_code)
-        `REG_IMM: DecodeREG_IMM();
-        `REG_REG: DecodeREG_REG();
-        `WIDE_IMM_REG: DecodeWideREG_IMM();
-        `WIDE_REG_REG: DecodeWideREG_REG();
-        `LUI: DecodeLUI();
-        `AUIPC: DecodeAUIPC();
-        default: illegal_insn <= 1;
-    endcase
-    reset_alu <= 1;
-    state <= ALU_RESET;
+    if(DecodeOP_CODE()) begin
+        reset_alu <= 1;
+        state <= ALU_RESET;
+    end else begin
+        illegal_insn <= 1;
+        state <= Idle;
+    end
+endfunction
+
+function bit DecodeOP_CODE;
+unique case(op_code)
+    `REG_IMM: begin DecodeREG_IMM(); return 1; end
+    `REG_REG: begin DecodeREG_REG(); return 1; end
+    `WIDE_IMM_REG: begin DecodeWideREG_IMM(); return 1; end
+    `WIDE_REG_REG: begin DecodeWideREG_REG(); return 1; end
+    `LUI: begin DecodeLUI(); return 1; end
+    `AUIPC: begin DecodeAUIPC(); return 1; end
+    default: return 0;
+endcase
 endfunction
 
 function void DecodeLUI();
     alu_32 <= 0;
     alu_op <= OpAdd;
-    // reg_index1 <= reg_source1;
     IsInp2Const <= 1;
     inp2_const <= 0;
 endfunction
@@ -139,7 +132,6 @@ endfunction
 function void DecodeAUIPC();
     alu_32 <= 0;
     alu_op <= OpAdd;
-    //reg_index1 <= reg_source1;
     IsInp2Const <= 1;
     inp2_const <= PC;
 endfunction
@@ -148,8 +140,6 @@ endfunction
 function void DecodeWideREG_REG();
     SetALU_OP_wide(1);
     alu_32 <= 1;
-    //reg_index1 <= reg_source1;
-    //reg_index2 <= reg_source2;
     IsInp2Const <= 0;
 endfunction
 
@@ -158,15 +148,12 @@ function void DecodeWideREG_IMM;
     alu_32 <= 1;
     IsInp2Const <= 1;
     inp2_const <= {{59{1'b0}}, current_insn[24:20]};
-    //reg_index1 <= reg_source1;
 endfunction
 
 // Nomral handlers
 function void DecodeREG_REG;
     SetALU_OP(1);
     alu_32 <= 0;
-    //reg_index1 <= reg_source1;
-    //reg_index2 <= reg_source2;
     IsInp2Const <= 0;
 endfunction
 
@@ -175,7 +162,6 @@ function void DecodeREG_IMM;
     alu_32 <= 0;
     IsInp2Const <= 1;
     inp2_const <= GetREG_IMM_const();
-    //reg_index1 <= reg_source1;
 endfunction
 
 // Insn const parsers
@@ -183,7 +169,7 @@ function reg[63:0] GetREG_IMM_const;
 case(op_code)
     `SRL_SRA: GetREG_IMM_const = {{59{1'b0}}, current_insn[24:20]};
     `SLL: GetREG_IMM_const = {{59{1'b0}}, current_insn[24:20]};
-    default: GetREG_IMM_const = {{52{1'b0}},current_insn[31:20]};
+    default: GetREG_IMM_const = {{52{1'b0}}, current_insn[31:20]};
     // TODO: further validation?
 endcase
 endfunction

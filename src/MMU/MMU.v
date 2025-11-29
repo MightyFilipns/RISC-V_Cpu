@@ -18,8 +18,8 @@ output reg write_to_rd;
 output reg illegal_insn;
 input wire clear_illegal;
 
-wire [63:0] i_imm = {current_insn[31:20], {52{current_insn[31]}} };
-wire [63:0] s_imm = {current_insn[11:7], current_insn[31:25], {52{current_insn[31]}} };
+wire [63:0] i_imm = {{52{current_insn[31]}}, current_insn[31:20] };
+wire [63:0] s_imm = {{52{current_insn[31]}}, current_insn[31:25],  current_insn[11:7]};
 
 wire [2:0] func3 = current_insn[14:12];
 
@@ -67,8 +67,10 @@ function void WaitMem();
     end
 
     // TODO: add store_done
-    if (do_store)
+    if (do_store) begin
+        done <= 1;
         state <= Idle;
+    end
 endfunction
 
 function void HandleDataSize();
