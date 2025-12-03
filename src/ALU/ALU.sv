@@ -25,12 +25,7 @@ wire [63:0] mask32bit = return_32bit ? 64'h0000_0000_FFFF_FFFF : 64'hFFFF_FFFF_F
 reg[63:0] unsigned_val1 = 0;
 reg[63:0] unsigned_val2 = 0;
 
-// reg[127:0] unsigned_val1 = 0;
-// reg[127:0] unsigned_val2 = 0;
-
 reg[127:0] unsigned_result = 0;
-
-// reg[6:0] index = 0;
 
 typedef enum bit[3 : 0]
 {

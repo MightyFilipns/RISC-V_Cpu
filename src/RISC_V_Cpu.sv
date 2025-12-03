@@ -59,8 +59,8 @@ assign eff_addr = fetch_do_load ? fetch_eff_addr : mmu_eff_addr;
 `ifndef SYNTHESIS
 initial registers[2] = 2500;  // Stack pointer
 initial registers[1] = 1500;  // Return pointer
-initial registers[10] = 5;  // First func argument  b
-initial registers[11] = 6;  // Second func argument f
+//initial registers[10] = 5;  // First func argument  b
+//initial registers[11] = 6;  // Second func argument f
 `endif
 
 typedef enum bit[3:0]
@@ -113,7 +113,7 @@ BranchUnit bu(
     .clock(clock),
     .current_insn(current_insn),
     .reg1(t1),
-    .reg2(t1),
+    .reg2(t2),
     .PC(PC),
     .reset(submodule_reset),
     .done(bu_done),
@@ -145,7 +145,7 @@ always @(posedge clock) begin
         end
     end
     EXE_RESET: begin
-        $display("Insn: %X", current_insn);
+        $display("Insn: %X PC: %d", current_insn, PC);
         submodule_reset <= 1;
         state <= Execute;
     end
@@ -154,7 +154,7 @@ always @(posedge clock) begin
             // No subsystem managed to parse the insn
             clear_illegal <= 1;
             `ifndef SYNTHESIS
-                $stop();
+                $finish();
             `endif
         end
         submodule_reset <= 0;

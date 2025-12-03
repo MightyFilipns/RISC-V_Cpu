@@ -78,10 +78,16 @@ function void HandleDataSize();
     unique case(current_insn[6:0])
     `LOAD: HandleLoad();
     `STORE: HandleStore();
+    `MISC_MEM: HandleFENCE();
     default: begin state <= Idle; illegal_insn <= 1; end
     endcase
 endfunction
 
+function void HandleFENCE();
+// NOP for now
+endfunction
+
+// TODO: properly check for invalid funct3
 function void HandleLoad();
     do_load <= 1;
     eff_addr <= rs1_v + i_imm;

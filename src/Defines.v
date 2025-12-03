@@ -65,7 +65,8 @@
 // Funct3 for Zifenci
 `define FENCE_I 'b001
 
-// Funct3 for CSRs
+// F3 for SYSTEM major opcode
+`define ECALL_EBREAK 'b0
 `define CSRRW 'b001
 `define CSRRS 'b010
 `define CSRRC 'b011
@@ -102,6 +103,14 @@
 `define AMOMAX 'b10100
 `define AMOMINU 'b11000
 `define AMOMAXU 'b11100
+
+// CSRs 
+`define CSR_MSTATUS 'h300
+
+// FP CSRs
+`define CSR_FFLAGS 'h1
+`define CSR_FRM 'h2
+`define CSR_FCSR 'h3
 
 // Funct7 For F extension
 `define FADDS 0
@@ -165,5 +174,7 @@
 `define FP_FLG_OF 2
 `define FP_FLG_DZ 3
 `define FP_FLG_NV 4
+
+`define SIM_STOP (`ifdef SYNTHESIS begin end `endif `ifndef SYNTHESIS $stop `endif)
 
 `endif
