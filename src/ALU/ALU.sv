@@ -86,18 +86,18 @@ always @(posedge clk) begin
     OpMod:
         unsigned_result[63:0] <= $unsigned(unsigned_val1[63:0]) % $unsigned(unsigned_val2[63:0]);
     OpShiftRight:
-        unsigned_result[63:0] <= unsigned_val1[63:0] >> unsigned_val2[5 : 0];
+        unsigned_result[63:0] <= SRL();
     OpShiftRightArthimetic:
-        unsigned_result[63:0] <= $signed(unsigned_val1[63:0]) >>> unsigned_val2[5 : 0];
+        unsigned_result[63:0] <= SRA();
     OpShiftLeft:
-        unsigned_result[63:0] <= unsigned_val1[63:0] << unsigned_val2[5 : 0];
+        unsigned_result[63:0] <= SLL();
     OpAdd: unsigned_result[64:0] <= val1 + val2;
     OpSub: unsigned_result[64:0] <= return_32bit ? {{33{1'b0}}, val1[31:0] - val2[31:0]} : val1 - val2;
-    OpSetLessThan: outval <= {{63{1'b0}}, return_32bit ? $signed(val1[31:0]) < $signed(val2[31:0]) : $signed(val1) < $signed(val2)};
-    OpSetLessThanUnsigned: outval <= {{63{1'b0}}, $unsigned(unsigned_val1) < $unsigned(unsigned_val2)};
-    OpAnd: outval <= val1 & val2;
-    OpOr: outval <= val1 | val2;
-    OpXor: outval <= val1 ^ val2;
+    OpSetLessThan: unsigned_result[63:0] <= {{63{1'b0}}, return_32bit ? $signed(val1[31:0]) < $signed(val2[31:0]) : $signed(val1) < $signed(val2)};
+    OpSetLessThanUnsigned: unsigned_result[63:0] <= {{63{1'b0}}, $unsigned(unsigned_val1) < $unsigned(unsigned_val2)};
+    OpAnd: unsigned_result[63:0] <= val1 & val2;
+    OpOr: unsigned_result[63:0] <= val1 | val2;
+    OpXor: unsigned_result[63:0] <= val1 ^ val2;
     default: begin end
     endcase
         state <= Finalize;
@@ -112,6 +112,36 @@ always @(posedge clk) begin
     end
     endcase
 end
+
+function automatic [63:0] SRL();
+    reg[63:0] inp1;
+    reg[5:0] sh;
+    reg[63:0] res;
+    inp1 = return_32bit ? {{32{1'b0}}, unsigned_val1[31:0]} : unsigned_val1;
+    sh = return_32bit ? {1'b0, unsigned_val2[4:0]} : unsigned_val2[5:0];
+    res = inp1 >> sh;
+    return return_32bit ? {{32{res[31]}}, res[31:0]} : res;
+endfunction
+
+function automatic [63:0] SLL();
+    reg[63:0] inp1;
+    reg[5:0] sh;
+    reg[63:0] res;
+    inp1 = return_32bit ? {{32{1'b0}}, unsigned_val1[31:0]} : unsigned_val1;
+    sh = return_32bit ? {1'b0, unsigned_val2[4:0]} : unsigned_val2[5:0];
+    res = inp1 << sh;
+    return return_32bit ? {{32{res[31]}}, res[31:0]} : res;
+endfunction
+
+function automatic [63:0] SRA();
+    reg[63:0] inp1;
+    reg[5:0] sh;
+    reg[63:0] res;
+    inp1 = return_32bit ? {{32{unsigned_val1[31]}}, unsigned_val1[31:0]} : unsigned_val1;
+    sh = return_32bit ? {1'b0, unsigned_val2[4:0]} : unsigned_val2[5:0];
+    res = $signed(inp1) >>> sh;
+    return return_32bit ? {{32{res[31]}}, res[31:0]} : res;
+endfunction
 
 // Assumes is_signed_res == 1
 function void DetermineSign;

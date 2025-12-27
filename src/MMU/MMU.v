@@ -54,9 +54,9 @@ end
 function void WaitMem();
     if (load_done) begin
         unique case (func3)
-            `LB: out_val <= { read_value[7:0], {56{read_value[7]}} };
-            `LH: out_val <= { read_value[15:0], {48{read_value[15]}} };
-            `LW: out_val <= { read_value[31:0], {32{read_value[31]}} };
+            `LB: out_val <= { {56{read_value[7]}},  read_value[7:0]  };
+            `LH: out_val <= { {48{read_value[15]}}, read_value[15:0] };
+            `LW: out_val <= { {32{read_value[31]}}, read_value[31:0] };
             `LD: out_val <= read_value;
             `LBU: out_val <= read_value & 'h000000FF;
             `LHU: out_val <= read_value & 'h0000FFFF;

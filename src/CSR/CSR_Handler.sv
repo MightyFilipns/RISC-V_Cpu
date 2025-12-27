@@ -150,7 +150,6 @@ endtask
 task automatic HandleCSRRS();
     reg[63:0] v;
     v = ReadCSR();
-    $display("Reading CSR CSSRS val: %x", v);
     if(rs1 != 0)
         WriteCSR(v | val1);
     read_csr <= v;
@@ -182,7 +181,7 @@ task static WriteCSR(input [63:0] inp);
         FFLAGS_ID: WriteToFFALGS(inp);
         MSCRATCH_ID: WriteToMSCRATCH(inp);
         // TODO: MENVCFG for U mode
-        default: $display("Unhandled CSR index: %x", CSRi);
+        default: begin end //$display("Unhandled CSR index: %x", CSRi);
         endcase
     end
 endtask

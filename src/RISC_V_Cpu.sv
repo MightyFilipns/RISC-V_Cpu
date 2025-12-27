@@ -176,7 +176,7 @@ always @(posedge clock) begin
         end
     end
     EXE_RESET: begin
-        $display("Insn: %X PC: %x", current_insn, PC);
+        // $display("Insn: %X PC: %x", current_insn, PC);
         submodule_reset <= 1;
         state <= Execute;
     end
