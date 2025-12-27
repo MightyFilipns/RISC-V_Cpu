@@ -5,7 +5,7 @@ module ALU_handler(clock, current_insn,/* reg_index1, reg_index2,*/ reg1, reg2, 
 `include "Defines.v"
 input wire clock;
 input wire [31 : 0] current_insn;
-output wire [`REGLEN : 0] to_write;
+output reg [`REGLEN : 0] to_write;
 input wire [`REGLEN : 0] reg1;
 input wire [`REGLEN : 0] reg2;
 input wire reset;
@@ -20,8 +20,10 @@ wire[6:0] op_code = current_insn[6:0];
 
 reg IsInp2Const = 0;
 reg [63:0] inp2_const = 0;
+wire [63:0] U_imm = {{32{current_insn[31]}}, current_insn[31:12], {12{1'b0}}};
 
 wire [63:0] alu_input2 = IsInp2Const ? inp2_const : reg2;
+wire [63:0] alu_input1 = op_code == `LUI ? U_imm : reg1;
 
 reg input_signed1 = 0;
 reg input_signed2 = 0;
@@ -33,20 +35,29 @@ reg alu_32 = 0;
 wire done_alu;
 reg reset_alu = 0;
 
+reg[`REGLEN : 0] alu_res; 
+
 ALU alu
 (
     .clk(clock),
-    .val1(reg1),
+    .val1(alu_input1),
     .val2(alu_input2),
     .val1_signed(input_signed1),
     .val2_signed(input_signed2),
-    .outval(to_write),
+    .outval(alu_res),
     .operation(alu_op),
     .return_32bit(alu_32),
     .return_high_bits(alu_high_bits),
     .done(done_alu),
     .reset(reset_alu)
 );
+
+always_comb begin
+    if(op_code == `WIDE_IMM_REG || op_code == `WIDE_REG_REG)
+        to_write = {{32{alu_res[31]}}, alu_res[31:0]};
+    else
+        to_write = alu_res;
+end
 
 typedef enum bit[3 : 0]
 {
@@ -147,7 +158,7 @@ function void DecodeWideREG_IMM;
     SetALU_OP_wide(0);
     alu_32 <= 1;
     IsInp2Const <= 1;
-    inp2_const <= {{59{1'b0}}, current_insn[24:20]};
+    inp2_const <= GetWideREG_IMM_const();
 endfunction
 
 // Nomral handlers
@@ -166,18 +177,18 @@ endfunction
 
 // Insn const parsers
 function reg[63:0] GetREG_IMM_const;
-case(op_code)
-    `SRL_SRA: GetREG_IMM_const = {{59{1'b0}}, current_insn[24:20]};
-    `SLL: GetREG_IMM_const = {{59{1'b0}}, current_insn[24:20]};
-    default: GetREG_IMM_const = {{52{1'b0}}, current_insn[31:20]};
+case(f3)
+    `SRL_SRA: GetREG_IMM_const = {{58{1'b0}}, current_insn[25:20]};
+    `SLL: GetREG_IMM_const = {{58{1'b0}}, current_insn[25:20]};
+    default: GetREG_IMM_const = {{52{current_insn[31]}}, current_insn[31:20]};
     // TODO: further validation?
 endcase
 endfunction
 
 function reg[63:0] GetWideREG_IMM_const;
-case(op_code)
-    `ADD_SUB: GetWideREG_IMM_const = {{59{1'b0}}, current_insn[24:20]};
-    default: GetWideREG_IMM_const = {{52{1'b0}}, current_insn[31:20]};
+case(f3)
+    `ADD_SUB: GetWideREG_IMM_const = {{52{current_insn[31]}}, current_insn[31:20]};
+    default: GetWideREG_IMM_const = {{59{1'b0}}, current_insn[24:20]};
     // TODO: further validation?
 endcase
 endfunction

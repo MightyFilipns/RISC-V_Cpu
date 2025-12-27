@@ -85,6 +85,8 @@ endfunction
 
 function void HandleFENCE();
 // NOP for now
+    done <= 1;
+    state <= Idle;
 endfunction
 
 // TODO: properly check for invalid funct3

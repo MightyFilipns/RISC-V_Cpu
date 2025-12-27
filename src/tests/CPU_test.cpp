@@ -15,10 +15,11 @@
 #include "/usr/share/verilator/include/verilated_funcs.h"
 #include "/usr/share/verilator/include/verilated_vcd_c.h"
 #include "/home/Filip/.teroshdl/build/VRISC_V_Cpu.h"
+#include "/home/Filip/.teroshdl/build/VRISC_V_Cpu___024root.h"
 using namespace std;
 
-const char * cmd = "riscv64-unknown-elf-objcopy /run/media/Filip/E_Volume/programming/clion/RISC-V_test/cmake-build-debug-risc-v64/RISC_V_test --dump-section .text=/dev/stdout";
-
+//const char * cmd = "riscv64-unknown-elf-objcopy /run/media/Filip/E_Volume/programming/clion/RISC-V_test/cmake-build-debug-risc-v64/RISC_V_test --dump-section .text=/dev/stdout";
+const char * cmd = "riscv64-unknown-elf-objcopy /run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ui-p-add --dump-section .text.init=/dev/stdout";
 int main(int argc, char **argv)
 {
 	Verilated::traceEverOn(true);
@@ -38,7 +39,7 @@ int main(int argc, char **argv)
 
 	memset(cpu_memory, 0, 5000);
 
-	std::array<char, 1024> buffer{};
+	std::array<char, 8192> buffer{};
 
 	std::unique_ptr<FILE, int(*)(FILE*)> pipe(popen(cmd, "r"), pclose);
 	if (!pipe)
@@ -49,6 +50,8 @@ int main(int argc, char **argv)
 
     memcpy(cpu_memory, buffer.data(), bytesread);
 
+	//tb->rootp->RISC_V_Cpu__DOT__registers[10] = 69;
+	// tb->rootp->RISC_V_Cpu__DOT__registers[11] = 12;
 	// Tick the clock until we are done
 	int cycle = 1;
 	tb->clock = 0;
@@ -61,27 +64,35 @@ int main(int argc, char **argv)
 		if (tb->load_done)
 			tb->load_done = false;
 
-		if(tb->do_load)
+
+		if (addr < 0 || addr >= 5000)
 		{
-			switch(tb->DataSize)
-			{
-				case 8: tb->read_value = static_cast<uint8_t*>(cpu_memory)[addr]; break;
-				case 16: tb->read_value = *reinterpret_cast<uint16_t*>(static_cast<char*>(cpu_memory) + addr); break;
-				case 32: tb->read_value = *reinterpret_cast<uint32_t*>(static_cast<char*>(cpu_memory) + addr); break;
-				case 64: tb->read_value = *reinterpret_cast<uint64_t*>(static_cast<char*>(cpu_memory) + addr); break;
-				default: assert(0);
-			}
-			tb->load_done = true;
+			cout << "Address out of bounds: " << addr << endl;
 		}
-		if (tb->do_store)
+		else
 		{
-			switch(tb->DataSize)
+			if(tb->do_load)
 			{
-				case 8: static_cast<uint8_t*>(cpu_memory)[addr] = tb->write_value; break;
-				case 16: *reinterpret_cast<uint16_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
-				case 32: *reinterpret_cast<uint32_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
-				case 64: *reinterpret_cast<uint64_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
-				default: assert(0);
+				switch(tb->DataSize)
+				{
+					case 8: tb->read_value = static_cast<uint8_t*>(cpu_memory)[addr]; break;
+					case 16: tb->read_value = *reinterpret_cast<uint16_t*>(static_cast<char*>(cpu_memory) + addr); break;
+					case 32: tb->read_value = *reinterpret_cast<uint32_t*>(static_cast<char*>(cpu_memory) + addr); break;
+					case 64: tb->read_value = *reinterpret_cast<uint64_t*>(static_cast<char*>(cpu_memory) + addr); break;
+					default: assert(0);
+				}
+				tb->load_done = true;
+			}
+			if (tb->do_store)
+			{
+				switch(tb->DataSize)
+				{
+					case 8: static_cast<uint8_t*>(cpu_memory)[addr] = tb->write_value; break;
+					case 16: *reinterpret_cast<uint16_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
+					case 32: *reinterpret_cast<uint32_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
+					case 64: *reinterpret_cast<uint64_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
+					default: assert(0);
+				}
 			}
 		}
 
@@ -89,12 +100,20 @@ int main(int argc, char **argv)
 		m_trace->flush();
 		cycle++;
 		tb->clock = tb->clock == 0 ? 1 : 0;
-        if(cycle == 5000)
+		if ((addr < 0 || addr >= 5000))
+		{
+			break;
+		}
+        if(cycle == 25000)
         {
         	cout << "Max cycle count exceeded. Exiting " << endl;
         	break;
         }
 	}
+
+	int64_t res = tb->rootp->RISC_V_Cpu__DOT__registers[10];
+
+	cout << "Result: " << res << endl;
 
 	m_trace->close();
 	m_trace = nullptr;

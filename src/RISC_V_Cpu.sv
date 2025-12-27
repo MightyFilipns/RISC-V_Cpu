@@ -15,6 +15,7 @@ output reg [7:0] DataSize;
 reg [`REGLEN : 0] registers[32];
 reg [`REGLEN : 0] PC;
 reg [31:0] current_insn;
+reg [1:0] current_mode = 3;
 
 reg [`REGLEN : 0] fetch_eff_addr;
 
@@ -23,6 +24,7 @@ reg [`REGLEN : 0] mmu_val;
 reg [`REGLEN : 0] alu_val;
 reg [`REGLEN : 0] bu_val;
 reg [`REGLEN : 0] new_pc_bu;
+reg [`REGLEN : 0] csr_read;
 
 // Temp registers
 reg [`REGLEN : 0] t1;
@@ -39,14 +41,22 @@ reg [`REGLEN : 0] mmu_eff_addr;
 wire mmu_done;
 wire alu_done;
 wire bu_done;
+wire csr_hndl_done;
 reg submodule_reset;
 
-// Illegal insrtuctions flags fomrn subsystems
+// Illegal instructions flags fomrn subsystems
 wire ill_alu;
 wire ill_mmu;
 wire ill_bu;
+wire ill_CSR_hndl;
 
 reg clear_illegal;
+
+// Write RD instructions flags fomrn subsystems
+wire RD_alu;
+wire RD_mmu;
+wire RD_bu;
+wire RD_CSR_hndl;
 
 // Uses read_value instead of current_insn bcs in the DECODE setup current_isns isn't set yet
 wire[4:0] reg_source1 = read_value[19:15];
@@ -90,7 +100,7 @@ MMU mmu(
     .read_value(read_value),
     .DataSize(DataSize),
     .write_value(write_value),
-    .write_to_rd(write_to_rd),
+    .write_to_rd(RD_mmu),
     .illegal_insn(ill_mmu),
     .clear_illegal(clear_illegal)
 );
@@ -102,7 +112,7 @@ ALU_handler aluh(
     .reg2(t2),
     .reset(submodule_reset),
     .to_write(alu_val),
-    .write_to_rd(write_to_rd),
+    .write_to_rd(RD_alu),
     .PC(PC),
     .done(alu_done),
     .illegal_insn(ill_alu),
@@ -117,11 +127,25 @@ BranchUnit bu(
     .PC(PC),
     .reset(submodule_reset),
     .done(bu_done),
-    .write_rd(write_to_rd),
+    .write_rd(RD_bu),
     .new_Rd(bu_val),
     .new_PC(new_pc_bu),
     .illegal_insn(ill_bu),
     .clear_illegal(clear_illegal)
+);
+
+CSR_Handler CSR_hndl(
+    .clock(clock),
+    .val1(t1),
+    .current_insn(current_insn),
+    .illegal_insn(ill_CSR_hndl),
+    .clear_illegal(clear_illegal),
+    .reset(submodule_reset),
+    .current_privilege(current_mode),
+    .insn_retired(state == WriteBack),
+    .read_csr(csr_read),
+    .write_rd(RD_CSR_hndl),
+    .done(csr_hndl_done)
 );
 
 always @(posedge clock) begin
@@ -150,22 +174,36 @@ always @(posedge clock) begin
         state <= Execute;
     end
     Execute: begin
-        if(ill_alu & ill_bu & ill_mmu) begin
+        if(ill_alu & ill_bu & ill_mmu & ill_CSR_hndl) begin
             // No subsystem managed to parse the insn
             clear_illegal <= 1;
             `ifndef SYNTHESIS
+                $display("Illegal insn detected. Exiting");
                 $finish();
             `endif
         end
         submodule_reset <= 0;
         // TODO: only one can be active at the same time. Check this.
-        if(mmu_done | alu_done | bu_done) begin
+        if(mmu_done | alu_done | bu_done | csr_hndl_done) begin
             if (mmu_done)
                 out_val <= mmu_val;
             if (alu_done)
                 out_val <= alu_val;
             if (bu_done)
                 out_val <= bu_val;
+            if(csr_hndl_done)
+                out_val <= csr_read;
+
+            if(bu_done)
+                write_to_rd <= RD_bu;
+            else if (mmu_done)
+                write_to_rd <= RD_mmu;
+            else if (alu_done)
+                write_to_rd <= RD_alu;
+            else if (csr_hndl_done)
+                write_to_rd <= RD_CSR_hndl;
+            else
+                write_to_rd <= 0;
             state <= WriteBack;
         end
     end
@@ -174,7 +212,7 @@ always @(posedge clock) begin
         if(write_to_rd && rd != 0) begin
             registers[rd] <= out_val;
         end
-        if(PC != new_pc_bu & ~ill_bu)
+        if(PC != new_pc_bu && ~ill_bu)
             PC <= new_pc_bu;
         else
             PC <= PC + 4;
