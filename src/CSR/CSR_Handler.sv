@@ -1,4 +1,4 @@
-module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done);
+module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc);
 `include "Defines.v"
 input wire clock;
 input wire [63:0] val1;
@@ -11,6 +11,9 @@ input wire insn_retired;
 output reg [`REGLEN : 0] read_csr;
 output reg done;
 output reg write_rd;
+input wire[63:0] current_pc;
+output reg[63:0] new_pc;
+output reg use_new_pc;
 
 wire[2:0] f3 = current_insn[14:12];
 wire[63:0] uimm = {{58{1'b0}}, current_insn[20:15]};
@@ -56,20 +59,26 @@ wire [11 : 0] CSRi = current_insn[31 : 20];
 wire read_only_reg = CSRi[11:10] == 2'b11;
 wire [1:0] min_privlg = CSRi[9:8];
 
+wire [11:0] f12 = current_insn[31:20];
+
 always @(posedge clock) begin
     MCYCLE <= MCYCLE + 1;
     if(done)
         done <= 0;
     if(insn_retired)
         MINSTRET <= MINSTRET + 1;
-    if(reset)
+    if(clear_illegal) begin
+        illegal_insn <= 0;
+        use_new_pc <= 0;
+    end
+    if(reset) 
         HandleSYSTEM();
 end
 
 task static HandleSYSTEM();
     if (current_insn[6:0] == `SYSTEM) begin
         unique case(f3)
-        `ECALL_EBREAK: HandleECALL();
+        `ECALL_EBREAK: HandleSYSTEM_SPECIAL();
         `CSRRW: HandleCSRRW();
         `CSRRC: HandleCSRRC();
         `CSRRS: HandleCSRRS();
@@ -82,8 +91,26 @@ task static HandleSYSTEM();
         illegal_insn <= 1;
 endtask
 
-task static HandleECALL();
-    $display("ECALL called");
+task static HandleSYSTEM_SPECIAL();
+    unique case(f12)
+    `MRET: HandleMRET();
+    `ECALL: HandleECALL();
+    endcase
+    
+endtask
+
+task automatic HandleECALL();
+    // TODO: handle vectored mode
+    // TODO: check mdelegate
+    WriteToMCAUSE(11); // hardcode to M mode call
+    new_pc <= MTVEC;
+    use_new_pc <= 1;
+endtask 
+
+task automatic HandleMRET();
+    // TODO: set CSRs properly
+    new_pc <= MEPC;
+    use_new_pc <= 1;
 endtask
 
 task automatic HandleCSRRWI();

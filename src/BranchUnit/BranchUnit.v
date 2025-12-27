@@ -68,8 +68,8 @@ function bit ReturnShouldBranch();
     unique case(current_insn[14:12])
     `BEQ: return Equal;
     `BNE: return !Equal;
-    `BGE: return !(LessS || Equal);
-    `BGEU: return !(LessU || Equal);
+    `BGE: return !LessS || Equal;
+    `BGEU: return !LessU || Equal;
     `BLT: return LessS;
     `BLTU: return LessU;
     endcase

@@ -67,6 +67,7 @@
 
 // F3 for SYSTEM major opcode
 `define ECALL_EBREAK 'b0
+`define HYPERVISOR_SYSTEM 'b100
 `define CSRRW 'b001
 `define CSRRS 'b010
 `define CSRRC 'b011
@@ -74,6 +75,12 @@
 `define CSRRSI 'b110
 `define CSRRCI 'b111
 
+// F12 for SYSTEM major opcode
+`define ECALL 0
+`define EBREAK 1
+`define SRET 'b0001000_00010
+`define MRET 'b0011000_00010
+`define MNRET 'b0111000_00010
 
 // Funct7 for M extension
 `define M_EXT 'b1

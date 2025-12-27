@@ -63,6 +63,10 @@ wire[4:0] reg_source1 = read_value[19:15];
 wire[4:0] reg_source2 = read_value[24:20];
 wire [4:0] rd = current_insn[11:7];
 
+// MRET PC
+wire [63:0] new_pc_mret;
+wire use_new_mret_pc;
+
 assign do_load = mmu_do_load | fetch_do_load;
 assign eff_addr = fetch_do_load ? fetch_eff_addr : mmu_eff_addr;
 
@@ -145,7 +149,10 @@ CSR_Handler CSR_hndl(
     .insn_retired(state == WriteBack),
     .read_csr(csr_read),
     .write_rd(RD_CSR_hndl),
-    .done(csr_hndl_done)
+    .done(csr_hndl_done),
+    .new_pc(new_pc_mret),
+    .current_pc(PC),
+    .use_new_pc(use_new_mret_pc)
 );
 
 always @(posedge clock) begin
@@ -169,7 +176,7 @@ always @(posedge clock) begin
         end
     end
     EXE_RESET: begin
-        $display("Insn: %X PC: %d", current_insn, PC);
+        $display("Insn: %X PC: %x", current_insn, PC);
         submodule_reset <= 1;
         state <= Execute;
     end
@@ -214,6 +221,8 @@ always @(posedge clock) begin
         end
         if(PC != new_pc_bu && ~ill_bu)
             PC <= new_pc_bu;
+        else if(use_new_mret_pc)
+            PC <= new_pc_mret;
         else
             PC <= PC + 4;
         state <= Fetch;

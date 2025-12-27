@@ -88,7 +88,7 @@ always @(posedge clk) begin
     OpShiftRight:
         unsigned_result[63:0] <= unsigned_val1[63:0] >> unsigned_val2[5 : 0];
     OpShiftRightArthimetic:
-        unsigned_result[63:0] <= unsigned_val1[63:0] >>> unsigned_val2[5 : 0];
+        unsigned_result[63:0] <= $signed(unsigned_val1[63:0]) >>> unsigned_val2[5 : 0];
     OpShiftLeft:
         unsigned_result[63:0] <= unsigned_val1[63:0] << unsigned_val2[5 : 0];
     OpAdd: unsigned_result[64:0] <= val1 + val2;

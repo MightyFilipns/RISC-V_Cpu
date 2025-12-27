@@ -23,7 +23,7 @@ reg [63:0] inp2_const = 0;
 wire [63:0] U_imm = {{32{current_insn[31]}}, current_insn[31:12], {12{1'b0}}};
 
 wire [63:0] alu_input2 = IsInp2Const ? inp2_const : reg2;
-wire [63:0] alu_input1 = op_code == `LUI ? U_imm : reg1;
+wire [63:0] alu_input1 = op_code == `LUI ||  op_code == `AUIPC ? U_imm : reg1;
 
 reg input_signed1 = 0;
 reg input_signed2 = 0;
