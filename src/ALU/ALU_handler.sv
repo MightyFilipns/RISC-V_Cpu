@@ -16,6 +16,8 @@ output reg illegal_insn;
 input wire clear_illegal;
 
 wire[2:0] f3 = current_insn[14:12];
+// Intentionally 2 bit shorter
+wire[4:0] f7 = current_insn[29:25];
 wire[6:0] op_code = current_insn[6:0];
 
 reg IsInp2Const = 0;
@@ -35,7 +37,7 @@ reg alu_32 = 0;
 wire done_alu;
 reg reset_alu = 0;
 
-reg[`REGLEN : 0] alu_res; 
+reg[`REGLEN : 0] alu_res;
 
 ALU alu
 (
@@ -131,11 +133,15 @@ unique case(op_code)
     `AUIPC: begin DecodeAUIPC(); return 1; end
     default: return 0;
 endcase
+
 endfunction
 
 function void DecodeLUI();
     alu_32 <= 0;
     alu_op <= OpAdd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
     IsInp2Const <= 1;
     inp2_const <= 0;
 endfunction
@@ -143,19 +149,28 @@ endfunction
 function void DecodeAUIPC();
     alu_32 <= 0;
     alu_op <= OpAdd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
     IsInp2Const <= 1;
     inp2_const <= PC;
 endfunction
 
 // WIDE handlers
 function void DecodeWideREG_REG();
-    SetALU_OP_wide(1);
+    unique case(f7)
+    `I_EXT: SetOP_I_EXT_wide(1);
+    `M_EXT: SetOP_M_ext_wide();
+    endcase
+    //SetALU_params();
+
     alu_32 <= 1;
     IsInp2Const <= 0;
 endfunction
 
 function void DecodeWideREG_IMM;
-    SetALU_OP_wide(0);
+    SetOP_I_EXT_wide(0);
+    //SetALU_params();
     alu_32 <= 1;
     IsInp2Const <= 1;
     inp2_const <= GetWideREG_IMM_const();
@@ -163,13 +178,18 @@ endfunction
 
 // Nomral handlers
 function void DecodeREG_REG;
-    SetALU_OP(1);
+    unique case(f7)
+    `I_EXT: SetOP_I_EXT(1);
+    `M_EXT: SetOP_M_ext();
+    endcase
+    //SetALU_params();
     alu_32 <= 0;
     IsInp2Const <= 0;
 endfunction
 
 function void DecodeREG_IMM;
-    SetALU_OP(0);
+    SetOP_I_EXT(0);
+    //SetALU_params();
     alu_32 <= 0;
     IsInp2Const <= 1;
     inp2_const <= GetREG_IMM_const();
@@ -193,9 +213,8 @@ case(f3)
 endcase
 endfunction
 
-function void SetALU_OP;
+function void SetOP_I_EXT();
 input is_reg_reg;
-begin
     unique case(f3)
     `SLL: alu_op <= OpShiftLeft;
     `SRL_SRA: alu_op <= current_insn[30] ? OpShiftRightArthimetic : OpShiftRight;
@@ -206,20 +225,65 @@ begin
     `XOR: alu_op <= OpXor;
     `OR: alu_op <= OpOr;
     endcase
-    alu_32 <= 0;
-end
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
 endfunction
 
-function void SetALU_OP_wide;
+function void SetOP_M_ext();
+unique case(f3)
+    `REM: alu_op <= OpMod;
+    `REMU: alu_op <= OpMod;
+    `MUL: alu_op <= OpMul;
+    `MULH: alu_op <= OpMul;
+    `MULHSU: alu_op <= OpMul;
+    `MULHU: alu_op <= OpMul;
+    `DIV: alu_op <= OpDiv;
+    `DIVU: alu_op <= OpDiv;
+endcase
+SetALU_params_M();
+endfunction
+
+function void SetOP_I_EXT_wide();
 input is_reg_reg;
-begin
     unique case(f3)
     `SLL: alu_op <= OpShiftLeft;
     `SRL_SRA: alu_op <= current_insn[30] ? OpShiftRightArthimetic : OpShiftRight;
     `ADD_SUB: alu_op <= is_reg_reg ? (current_insn[30] ? OpSub : OpAdd) : OpAdd;
     endcase
-    alu_32 <= 1;
-end
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+endfunction
+
+function void SetOP_M_ext_wide();
+unique case(f3)
+    `MUL: alu_op <= OpMul;
+    `DIV: alu_op <= OpDiv;
+    `DIVU: alu_op <= OpDiv;
+    `REM: alu_op <= OpMod;
+    `REMU: alu_op <= OpMod;
+endcase
+SetALU_params_M();
+endfunction
+
+function void SetALU_params_M();
+    if(f3 == `MUL || f3 == `MULH || f3 == `DIV || f3 == `REM) begin
+        input_signed1 <= 1;
+        input_signed2 <= 1;
+    end else if(f3 == `MULHSU) begin
+        input_signed1 <= 0;
+        input_signed2 <= 1;
+    end
+    else begin
+        input_signed1 <= 0;
+        input_signed2 <= 0;
+    end
+
+    if(f3 == `MULH || f3 == `MULHSU || f3 == `MULHU)
+        alu_high_bits <= 1;
+    else
+        alu_high_bits <= 0;
 endfunction
 
 endmodule

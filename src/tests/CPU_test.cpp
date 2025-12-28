@@ -25,12 +25,11 @@ using namespace std;
 const int mem_size = 20000;
 void* cpu_memory = nullptr;
 
-constexpr bool Single_test = false;
-const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ui-p-srai";
+constexpr bool Single_test = true;
+const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64um-p-rem";
 
 const char * test_dir = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/";
-string test_prefix = "rv64ui-p-";
-
+string test_prefix = "rv64um-p-";
 int RunTest(const char * str, bool do_trace);
 void RunAllTests();
 

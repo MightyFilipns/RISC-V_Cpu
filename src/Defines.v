@@ -51,6 +51,8 @@
 `define SW 'b010
 `define SD 'b011 // 64-bit
 
+// Funct7 for I extension
+`define I_EXT 0
 // Funct3 for REG-IMM/REG-REG insns
 
 `define ADD_SUB 'b000
