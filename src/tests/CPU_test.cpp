@@ -25,8 +25,8 @@ using namespace std;
 const int mem_size = 20000;
 void* cpu_memory = nullptr;
 
-constexpr bool Single_test = true;
-const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64um-p-rem";
+constexpr bool Single_test = false;
+const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64um-p-mulhsu";
 
 const char * test_dir = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/";
 string test_prefix = "rv64um-p-";
@@ -75,7 +75,7 @@ void RunAllTests()
 			}
 		}
 	}
-	cout << "All test successfully passed" << endl;
+	cout << "All tests successfully passed" << endl;
 }
 
 int RunTest(const char * str, bool do_trace)

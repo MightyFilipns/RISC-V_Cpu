@@ -27,6 +27,8 @@ reg[63:0] unsigned_val2 = 0;
 
 reg[127:0] unsigned_result = 0;
 
+reg special_case; // Should the value be converted in Finalize stage
+
 typedef enum bit[3 : 0]
 {
     OpMul,
@@ -64,10 +66,9 @@ always @(posedge clk) begin
     unique case(state)
     Idle: begin /* Do nothing */ end
     Init: begin
-        unsigned_val1[63:0] <= (val1_signed && val1[63] ? (~val1 + 1) : val1) & mask32bit;
-        unsigned_val2[63:0] <= (val2_signed && val2[63] ? (~val2 + 1) : val2) & mask32bit;
-        //unsigned_val1[127:64] <= 0;
-        //unsigned_val2[127:64] <= 0;
+        unsigned_val1[63:0] <= ((val1_signed && val1[63]) ? (~val1 + 1) : val1) & mask32bit;
+        unsigned_val2[63:0] <= ((val2_signed && val2[63]) ? (~val2 + 1) : val2) & mask32bit;
+        special_case <= 0;
         state <= Calculate;
     end
     Calculate: begin
@@ -76,21 +77,12 @@ always @(posedge clk) begin
     else
         is_result_negative <= 0;
     unique case(operation)
-    OpMul: begin
-        //unsigned_result += unsigned_val1 & unsigned_val2[];
-        //unsigned_val1 <= unsigned_val1 << 1;
-        unsigned_result <= $unsigned(unsigned_val1) * $unsigned(unsigned_val2);
-    end
-    OpDiv:
-        unsigned_result[63:0] <= $unsigned(unsigned_val1[63:0]) / $unsigned(unsigned_val2[63:0]);
-    OpMod:
-        unsigned_result[63:0] <= $unsigned(unsigned_val1[63:0]) % $unsigned(unsigned_val2[63:0]);
-    OpShiftRight:
-        unsigned_result[63:0] <= SRL();
-    OpShiftRightArthimetic:
-        unsigned_result[63:0] <= SRA();
-    OpShiftLeft:
-        unsigned_result[63:0] <= SLL();
+    OpMul: unsigned_result <= MUL();
+    OpDiv: unsigned_result[63:0] <= DIV();
+    OpMod: unsigned_result[63:0] <= MOD();
+    OpShiftRight: unsigned_result[63:0] <= SRL();
+    OpShiftRightArthimetic: unsigned_result[63:0] <= SRA();
+    OpShiftLeft: unsigned_result[63:0] <= SLL();
     OpAdd: unsigned_result[64:0] <= val1 + val2;
     OpSub: unsigned_result[64:0] <= return_32bit ? {{33{1'b0}}, val1[31:0] - val2[31:0]} : val1 - val2;
     OpSetLessThan: unsigned_result[63:0] <= {{63{1'b0}}, return_32bit ? $signed(val1[31:0]) < $signed(val2[31:0]) : $signed(val1) < $signed(val2)};
@@ -104,7 +96,7 @@ always @(posedge clk) begin
     end
     Finalize: begin
         if(is_signed_res) begin
-            outval <= is_result_negative ? ~bits_to_return + 1 : bits_to_return;
+            outval <= is_result_negative && !special_case ? ~bits_to_return + 1 : bits_to_return;
         end else
             outval <= bits_to_return;
         done <= 1;
@@ -112,6 +104,59 @@ always @(posedge clk) begin
     end
     endcase
 end
+
+function automatic [127:0] MUL();
+    reg [127:0] temp;
+    temp = $unsigned(unsigned_val1) * $unsigned(unsigned_val2);
+    if(val1_signed && !val2_signed && val1[63]) begin
+        return ~temp + 1;
+    end else begin
+        return temp;
+    end
+endfunction
+
+// TODO: properly check for signed overflow
+function automatic [63:0] MOD();
+    if(unsigned_val2[63:0] == 0)
+        return unsigned_val1[63:0];
+    else if(unsigned_val1[63] == 1 && unsigned_val1[62:0] == 0 && &unsigned_val2[63:0] == 1 && val1_signed)
+        return 0;
+    else
+        return $unsigned(unsigned_val1[63:0]) % $unsigned(unsigned_val2[63:0]);
+endfunction
+
+function automatic [63:0] DIV();
+    reg [63:0] lval1;
+    reg [63:0] lval2;
+    reg [63:0] res;
+    lval1 = return_32bit ? {{32{1'b0}}, unsigned_val1[31:0]} : unsigned_val1;
+    lval2 = return_32bit ? {{32{1'b0}}, unsigned_val2[31:0]} : unsigned_val2;
+
+    if(lval2[63:0] == 0) begin
+        res = 64'hFF_FF_FF_FF_FF_FF_FF_FF;
+        special_case <= 1;
+    end
+    else if (SignedOverFlow(lval1, lval2)) begin
+        res = return_32bit ? {{32{1'b0}}, 1'b1, {31{1'b0}}} : {1'b1, {63{1'b0}}};
+        special_case <= 1;
+    end else begin
+        res = $unsigned(unsigned_val1[63:0]) / $unsigned(unsigned_val2[63:0]);
+    end
+    return return_32bit ? {{32{1'b0}}, res[31:0]} : res;
+endfunction
+
+function automatic bit SignedOverFlow(input [63:0] in1, input [63:0] in2);
+    if(val1_signed) begin
+        if(return_32bit && $signed(in2[31:0]) == -1 && in1[31] == 1 && in1[30:0] == 0) begin
+            return 1;
+        end
+        else if(!return_32bit && $signed(in2[63:0]) == -1 && in1[63] == 1 && in1[62:0] == 0) begin
+            return 1;
+        end else
+            return 0;
+    end
+    return 0;
+endfunction
 
 function automatic [63:0] SRL();
     reg[63:0] inp1;

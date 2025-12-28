@@ -272,8 +272,8 @@ function void SetALU_params_M();
         input_signed1 <= 1;
         input_signed2 <= 1;
     end else if(f3 == `MULHSU) begin
-        input_signed1 <= 0;
-        input_signed2 <= 1;
+        input_signed1 <= 1;
+        input_signed2 <= 0;
     end
     else begin
         input_signed1 <= 0;
