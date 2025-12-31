@@ -26,10 +26,11 @@ const int mem_size = 20000;
 void* cpu_memory = nullptr;
 
 constexpr bool Single_test = false;
-const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64um-p-mulhsu";
+const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ua-p-amoadd_d";
 
 const char * test_dir = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/";
-string test_prefix = "rv64um-p-";
+// string test_prefix = "rv64um-p-";
+string test_prefix = "rv64ua-p-";
 int RunTest(const char * str, bool do_trace);
 void RunAllTests();
 
@@ -172,7 +173,7 @@ int RunTest(const char * str, bool do_trace)
 		{
 			break;
 		}
-        if(cycle == 50000)
+        if(cycle == 150000)
         {
         	cout << "Max cycle count exceeded. Exiting " << endl;
         	break;

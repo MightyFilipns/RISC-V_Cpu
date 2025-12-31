@@ -18,10 +18,17 @@ output reg write_to_rd;
 output reg illegal_insn;
 input wire clear_illegal;
 
+import Atomic::*;
+
 wire [63:0] i_imm = {{52{current_insn[31]}}, current_insn[31:20] };
 wire [63:0] s_imm = {{52{current_insn[31]}}, current_insn[31:25],  current_insn[11:7]};
 
 wire [2:0] func3 = current_insn[14:12];
+wire [4:0] func5 = current_insn[31:27];
+
+reg[`REGLEN : 0] reseravtion_set;
+reg res_set_valid;
+reg FailedSC;
 
 typedef enum bit[2:0]
 {
@@ -53,24 +60,32 @@ end
 
 function void WaitMem();
     if (load_done) begin
-        unique case (func3)
-            `LB: out_val <= { {56{read_value[7]}},  read_value[7:0]  };
-            `LH: out_val <= { {48{read_value[15]}}, read_value[15:0] };
-            `LW: out_val <= { {32{read_value[31]}}, read_value[31:0] };
-            `LD: out_val <= read_value;
-            `LBU: out_val <= read_value & 'h000000FF;
-            `LHU: out_val <= read_value & 'h0000FFFF;
-            `LWU: out_val <= read_value & 64'hFFFFFFFF;
+        unique case (current_insn[6:0])
+            `LOAD: HandleLoadFinish();
+            `ATOMIC: HandleAtomicFinish(func3, out_val, read_value, func5, rs1_v, rs2_v, write_value, do_store, DataSize, eff_addr, write_to_rd);
         endcase
         done <= 1;
         state <= Idle;
     end
 
     // TODO: add store_done
-    if (do_store) begin
+    if (do_store || FailedSC) begin
         done <= 1;
         state <= Idle;
+        FailedSC <= 0;
     end
+endfunction
+
+function void HandleLoadFinish();
+    unique case (func3)
+        `LB: out_val <= { {56{read_value[7]}},  read_value[7:0]  };
+        `LH: out_val <= { {48{read_value[15]}}, read_value[15:0] };
+        `LW: out_val <= { {32{read_value[31]}}, read_value[31:0] };
+        `LD: out_val <= read_value;
+        `LBU: out_val <= read_value & 'h000000FF;
+        `LHU: out_val <= read_value & 'h0000FFFF;
+        `LWU: out_val <= read_value & 64'hFFFFFFFF;
+    endcase
 endfunction
 
 function void HandleDataSize();
@@ -79,6 +94,7 @@ function void HandleDataSize();
     `LOAD: HandleLoad();
     `STORE: HandleStore();
     `MISC_MEM: HandleFENCE();
+    `ATOMIC: HandleAtomic(func3, DataSize, func5, eff_addr, rs1_v, rs2_v, do_load, do_store, write_value, write_to_rd, out_val, reseravtion_set, res_set_valid, FailedSC);
     default: begin state <= Idle; illegal_insn <= 1; end
     endcase
 endfunction

@@ -184,6 +184,7 @@
 `define FP_FLG_DZ 3
 `define FP_FLG_NV 4
 
+`define EXT_32(val) {{32{val[31]}}, val[31:0]}
 `define SIM_STOP (`ifdef SYNTHESIS begin end `endif `ifndef SYNTHESIS $stop `endif)
 
 `endif
