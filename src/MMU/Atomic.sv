@@ -1,13 +1,13 @@
 package Atomic;
 `include "Defines.v"
 
-function automatic void HandleAtomic(
-    const ref logic [2:0] func3,
+task automatic HandleAtomic(
+    input [2:0] func3,
     ref reg [7:0] DataSize,
-    const ref logic [4:0] func5,
+    input [4:0] func5,
     ref reg [`REGLEN : 0] eff_addr,
-    const ref logic [`REGLEN : 0] rs1_v,
-    const ref logic [`REGLEN : 0] rs2_v,
+    input [`REGLEN : 0] rs1_v,
+    input [`REGLEN : 0] rs2_v,
     ref reg do_load,
     ref reg do_store,
     ref reg [`REGLEN : 0] write_value,
@@ -22,7 +22,7 @@ function automatic void HandleAtomic(
     else begin
         // TODO: error
     end
-endfunction
+endtask
 
 task automatic HandleAtomic2(
     ref reg [7:0] DataSize,
@@ -76,12 +76,12 @@ task automatic HandleAMO(ref reg [7:0] DataSize, ref reg [`REGLEN : 0] eff_addr,
 endtask
 
 task automatic HandleAtomicFinish(
-    const ref logic [2:0] func3,
+    input [2:0] func3,
     ref reg [`REGLEN : 0] out_val,
-    const ref logic [`REGLEN : 0] read_value,
-    const ref logic [4:0] func5,
-    const ref logic [`REGLEN : 0] rs1_v,
-    const ref logic [`REGLEN : 0] rs2_v,
+    input [`REGLEN : 0] read_value,
+    input [4:0] func5,
+    input [`REGLEN : 0] rs1_v,
+    input [`REGLEN : 0] rs2_v,
     ref reg [`REGLEN : 0] write_value,
     ref reg do_store,
     ref reg [7:0] DataSize,
@@ -106,7 +106,7 @@ task automatic HandleAMOFinish(
     ref reg do_store,
     ref reg [7:0] DataSize,
     ref reg [`REGLEN : 0] eff_addr,
-    ref reg write_to_rd,
+    ref reg write_to_rd
 );
 reg [63:0] v1;
 reg [63:0] v2;

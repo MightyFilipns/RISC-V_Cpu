@@ -40,12 +40,13 @@ typedef enum bit[2:0]
 MMU_state_e state = Idle;
 
 always @(posedge clock) begin
-    if(do_store)
-        do_store <= 0;
-    if (do_load)
-        do_load <= 0;
-    if(done)
+    if(done) begin
         done <= 0;
+        do_load <= 0;
+        do_store <= 0;
+        DataSize <= 0;
+    end
+
     if(reset)
         state <= SetDataSize;
     if(clear_illegal)
@@ -58,7 +59,7 @@ always @(posedge clock) begin
     endcase
 end
 
-function void WaitMem();
+task WaitMem();
     if (load_done) begin
         unique case (current_insn[6:0])
             `LOAD: HandleLoadFinish();
@@ -74,9 +75,9 @@ function void WaitMem();
         state <= Idle;
         FailedSC <= 0;
     end
-endfunction
+endtask
 
-function void HandleLoadFinish();
+function HandleLoadFinish();
     unique case (func3)
         `LB: out_val <= { {56{read_value[7]}},  read_value[7:0]  };
         `LH: out_val <= { {48{read_value[15]}}, read_value[15:0] };
@@ -88,7 +89,7 @@ function void HandleLoadFinish();
     endcase
 endfunction
 
-function void HandleDataSize();
+task HandleDataSize();
     state <= WaitForMem;
     unique case(current_insn[6:0])
     `LOAD: HandleLoad();
@@ -97,7 +98,7 @@ function void HandleDataSize();
     `ATOMIC: HandleAtomic(func3, DataSize, func5, eff_addr, rs1_v, rs2_v, do_load, do_store, write_value, write_to_rd, out_val, reseravtion_set, res_set_valid, FailedSC);
     default: begin state <= Idle; illegal_insn <= 1; end
     endcase
-endfunction
+endtask
 
 function void HandleFENCE();
 // NOP for now

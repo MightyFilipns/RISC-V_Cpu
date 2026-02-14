@@ -3,13 +3,13 @@ module RISC_V_Cpu(clock, do_load, do_store, DataSize, eff_addr, write_value, loa
 input wire clock;
 
 // Memory ports
-output reg do_store;
+output wire do_store;
 output reg [`REGLEN : 0] write_value;
 input wire load_done;
 input wire [`REGLEN : 0] read_value;
 output wire [`REGLEN : 0] eff_addr;
 output wire do_load;
-output reg [7:0] DataSize;
+output wire [7:0] DataSize;
 
 // CPU registers
 reg [`REGLEN : 0] registers[32];
@@ -34,6 +34,11 @@ reg [`REGLEN : 0] t2;
 reg [`REGLEN : 0] out_val = 0;
 reg mmu_do_load = 0;
 reg fetch_do_load;
+
+reg mmu_do_store;
+reg [7:0] mmu_data_size;
+reg [7:0] fetch_data_size;
+
 reg write_to_rd;
 reg [`REGLEN : 0] mmu_eff_addr;
 
@@ -68,7 +73,9 @@ wire [63:0] new_pc_mret;
 wire use_new_mret_pc;
 
 assign do_load = mmu_do_load | fetch_do_load;
+assign do_store = mmu_do_store;
 assign eff_addr = fetch_do_load ? fetch_eff_addr : mmu_eff_addr;
+assign DataSize = mmu_data_size | fetch_data_size;
 
 `ifndef SYNTHESIS
 initial registers[2] = 2500;  // Stack pointer
@@ -96,13 +103,13 @@ MMU mmu(
     .rs2_v(t2),
     .out_val(mmu_val),
     .do_load(mmu_do_load),
-    .do_store(do_store),
+    .do_store(mmu_do_store),
     .load_done(load_done),
     .done(mmu_done),
     .reset(submodule_reset),
     .eff_addr(mmu_eff_addr),
     .read_value(read_value),
-    .DataSize(DataSize),
+    .DataSize(mmu_data_size),
     .write_value(write_value),
     .write_to_rd(RD_mmu),
     .illegal_insn(ill_mmu),
@@ -160,8 +167,7 @@ always @(posedge clock) begin
     Fetch: begin
         clear_illegal <= 0;
         fetch_do_load <= 1;
-        do_store <= 0;
-        DataSize <= 32;
+        fetch_data_size <= 32;
         fetch_eff_addr <= PC;
         state <= Decode;
     end
