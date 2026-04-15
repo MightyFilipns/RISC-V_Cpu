@@ -20,11 +20,11 @@ input wire clear_illegal;
 
 import Atomic::*;
 
-wire [63:0] i_imm = {{52{current_insn[31]}}, current_insn[31:20] };
-wire [63:0] s_imm = {{52{current_insn[31]}}, current_insn[31:25],  current_insn[11:7]};
+reg [63:0] i_imm = 0;//{{52{current_insn[31]}}, current_insn[31:20] };
+reg [63:0] s_imm = 0;//{{52{current_insn[31]}}, current_insn[31:25],  current_insn[11:7]};
 
-wire [2:0] func3 = current_insn[14:12];
-wire [4:0] func5 = current_insn[31:27];
+reg [2:0] func3 = 0; //current_insn[14:12];
+reg [4:0] func5 = 0; //current_insn[31:27];
 
 reg[`REGLEN : 0] reseravtion_set;
 reg res_set_valid;
@@ -39,6 +39,8 @@ typedef enum bit[2:0]
 
 MMU_state_e state = Idle;
 
+reg [6:0] curr_insn = 0;
+
 always @(posedge clock) begin
     if(done) begin
         done <= 0;
@@ -47,8 +49,14 @@ always @(posedge clock) begin
         DataSize <= 0;
     end
 
-    if(reset)
+    if(reset) begin
         state <= SetDataSize;
+        curr_insn <= current_insn[6:0];
+        func3 <= current_insn[14:12];
+        func5 <= current_insn[31:27];
+        i_imm <= {{52{current_insn[31]}}, current_insn[31:20] };
+        s_imm <= {{52{current_insn[31]}}, current_insn[31:25],  current_insn[11:7]};
+    end
     if(clear_illegal)
         illegal_insn <= 0;
     else
@@ -61,9 +69,9 @@ end
 
 task WaitMem();
     if (load_done) begin
-        unique case (current_insn[6:0])
+        unique case (curr_insn)
             `LOAD: HandleLoadFinish();
-            `ATOMIC: HandleAtomicFinish(func3, out_val, read_value, func5, rs1_v, rs2_v, write_value, do_store, DataSize, eff_addr, write_to_rd);
+            //`ATOMIC: HandleAtomicFinish(func3, out_val, read_value, func5, rs1_v, rs2_v, write_value, do_store, DataSize, eff_addr, write_to_rd);
         endcase
         done <= 1;
         state <= Idle;
@@ -91,11 +99,11 @@ endfunction
 
 task HandleDataSize();
     state <= WaitForMem;
-    unique case(current_insn[6:0])
+    unique case(curr_insn)
     `LOAD: HandleLoad();
     `STORE: HandleStore();
     `MISC_MEM: HandleFENCE();
-    `ATOMIC: HandleAtomic(func3, DataSize, func5, eff_addr, rs1_v, rs2_v, do_load, do_store, write_value, write_to_rd, out_val, reseravtion_set, res_set_valid, FailedSC);
+    //`ATOMIC: HandleAtomic(func3, DataSize, func5, eff_addr, rs1_v, rs2_v, do_load, do_store, write_value, write_to_rd, out_val, reseravtion_set, res_set_valid, FailedSC);
     default: begin state <= Idle; illegal_insn <= 1; end
     endcase
 endtask

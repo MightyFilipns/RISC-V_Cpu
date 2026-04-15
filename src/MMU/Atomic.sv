@@ -123,10 +123,12 @@ write_to_rd <= 1;
     `AMOAND: write_value <= v1 & v2;
     `AMOOR: write_value <= v1 | v2;
     `AMOXOR: write_value <= v1 ^ v2;
+/*
     `AMOMAX: write_value <= $signed(v1) > $signed(v2) ? v1 : v2;
     `AMOMAXU: write_value <= $unsigned(v1) > $unsigned(v2) ? v1 : v2;
     `AMOMIN: write_value <= $signed(v1) < $signed(v2) ? v1 : v2;
     `AMOMINU: write_value <= $unsigned(v1) < $unsigned(v2) ? v1 : v2;
+*/
     //TODO: use one comparator insted of 4
     endcase
 

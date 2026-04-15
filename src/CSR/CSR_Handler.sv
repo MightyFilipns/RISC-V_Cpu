@@ -15,8 +15,9 @@ input wire[63:0] current_pc;
 output reg[63:0] new_pc;
 output reg use_new_pc;
 
-wire[2:0] f3 = current_insn[14:12];
-wire[63:0] uimm = {{58{1'b0}}, current_insn[20:15]};
+reg[63:0] val1_local = 0;
+reg[2:0] f3 = 0; //current_insn[14:12];
+reg[63:0] uimm = 0;//{{58{1'b0}}, current_insn[20:15]};
 wire[4:0] rs1 = current_insn[19:15];
 wire[4:0] rd = current_insn[11:7];
 
@@ -54,12 +55,25 @@ localparam FFLAGS_ID = 'hC01;
 `DEF_CSR(MCONFIGPTR, 'hF15)
 `DEF_CSR(MENVCFG, 'h30A)
 
-wire [11 : 0] CSRi = current_insn[31 : 20];
+reg [11 : 0] CSRi = 0; 
 
 wire read_only_reg = CSRi[11:10] == 2'b11;
 wire [1:0] min_privlg = CSRi[9:8];
 
 wire [11:0] f12 = current_insn[31:20];
+
+reg can_write = 0;
+
+typedef enum bit[3:0]
+{
+    Idle,
+    Reset,
+    Decode,
+    CSR_Handle,
+    ECALL_Handle
+} csr_decode_state;
+
+csr_decode_state state = Idle;
 
 always @(posedge clock) begin
     MCYCLE <= MCYCLE + 1;
@@ -72,23 +86,50 @@ always @(posedge clock) begin
         use_new_pc <= 0;
     end
     if(reset) 
-        HandleSYSTEM();
+        state <= Reset;
+    case(state)
+        Idle: begin end
+        Reset: begin
+            if(current_insn[6:0] == `SYSTEM) begin
+                state <= Decode;
+                f3 <= current_insn[14:12];
+                CSRi <= current_insn[31 : 20];
+                val1_local <= val1;
+            end else begin
+                state <= Idle;
+                illegal_insn <= 1;
+            end
+        end
+        Decode: HandleSYSTEM();
+        CSR_Handle: HandleCSR();
+        ECALL_Handle: HandleSYSTEM_SPECIAL();
+    endcase
 end
 
 task static HandleSYSTEM();
-    if (current_insn[6:0] == `SYSTEM) begin
-        unique case(f3)
-        `ECALL_EBREAK: HandleSYSTEM_SPECIAL();
-        `CSRRW: HandleCSRRW();
-        `CSRRC: HandleCSRRC();
-        `CSRRS: HandleCSRRS();
-        `CSRRWI: HandleCSRRWI();
-        `CSRRCI: HandleCSRRCI();
-        `CSRRSI: HandleCSRRSI();
-        endcase
-        done <= 1; // TODO: dont set when and exception was thrown
-    end else
-        illegal_insn <= 1;
+    if(f3 == `ECALL_EBREAK) begin
+        state <= ECALL_Handle;
+    end else begin
+        v <= ReadCSR();
+        state <= CSR_Handle;
+        // TODO: handle invalid f3 values
+    end
+    can_write <= !read_only_reg && current_privilege >= min_privlg;
+endtask
+
+reg[63:0] v = 0;
+
+task automatic HandleCSR();
+    unique case(f3)
+    `CSRRW: HandleCSRRW();
+    `CSRRC: HandleCSRRC();
+    `CSRRS: HandleCSRRS();
+    `CSRRWI: HandleCSRRWI();
+    `CSRRCI: HandleCSRRCI();
+    `CSRRSI: HandleCSRRSI();
+    endcase
+    done <= 1;
+    state <= Idle;
 endtask
 
 task static HandleSYSTEM_SPECIAL();
@@ -96,7 +137,9 @@ task static HandleSYSTEM_SPECIAL();
     `MRET: HandleMRET();
     `ECALL: HandleECALL();
     endcase
-    
+
+    state <= Idle;
+    done <= 1; // TODO: dont set when and exception was thrown
 endtask
 
 task automatic HandleECALL();
@@ -116,14 +159,12 @@ endtask
 task automatic HandleCSRRWI();
     WriteCSR(uimm);
     if(rd != 0) begin
-        read_csr <= ReadCSR();
+        read_csr <= v;
         write_rd <= 1;   
     end
 endtask
 
 task automatic HandleCSRRSI();
-    reg[63:0] v;
-    v = ReadCSR();
     if(uimm != 0)
         WriteCSR(v | uimm);
     read_csr <= v;
@@ -131,8 +172,6 @@ task automatic HandleCSRRSI();
 endtask
 
 task automatic HandleCSRRCI();
-    reg[63:0] v;
-    v = ReadCSR();
     if(uimm != 0)
         WriteCSR(v & ~uimm);
     read_csr <= v;
@@ -140,33 +179,29 @@ task automatic HandleCSRRCI();
 endtask
 
 task automatic HandleCSRRW();
-    WriteCSR(val1);
+    WriteCSR(val1_local);
     if(rd != 0) begin
-        read_csr <= ReadCSR();
+        read_csr <= v;
         write_rd <= 1;   
     end
 endtask
 
 task automatic HandleCSRRS();
-    reg[63:0] v;
-    v = ReadCSR();
     if(rs1 != 0)
-        WriteCSR(v | val1);
+        WriteCSR(v | val1_local);
     read_csr <= v;
     write_rd <= 1;   
 endtask
 
 task automatic HandleCSRRC();
-    reg[63:0] v;
-    v = ReadCSR(); 
     if(rs1 != 0)
-        WriteCSR(v & ~val1);
+        WriteCSR(v & ~val1_local);
     read_csr <= v;
     write_rd <= 1;
 endtask
 
 task static WriteCSR(input [63:0] inp);
-    if(!read_only_reg && current_privilege >= min_privlg) begin
+    if(can_write) begin
         unique case(CSRi)
         MSTATUS_ID: WriteToSTATUS(inp);
         MTVEC_ID: WriteToMTVEC(inp);
@@ -206,15 +241,9 @@ task static WriteToFRM(input [63:0] inp); FCSR[7:5] <= inp[2:0]; endtask
 
 function static bit ValidateInterruptID(input IsInterrupt, input[62:0] ExCode);
     if(IsInterrupt) begin
-        if(!ExCode[0] || ExCode > 13) begin
-            return 0;
-        end else
-            return 1;
+        return (ExCode[0] && ExCode <= 13);
     end else begin
-        if(ExCode < 20 && ExCode != 10 && ExCode != 14 && ExCode != 17) begin
-            return 1;
-        end else
-            return 0;
+        return (ExCode < 20 && ExCode != 10 && ExCode != 14 && ExCode != 17);
     end
 endfunction
 

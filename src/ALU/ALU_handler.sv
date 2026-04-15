@@ -24,8 +24,8 @@ reg IsInp2Const = 0;
 reg [63:0] inp2_const = 0;
 wire [63:0] U_imm = {{32{current_insn[31]}}, current_insn[31:12], {12{1'b0}}};
 
-wire [63:0] alu_input2 = IsInp2Const ? inp2_const : reg2;
-wire [63:0] alu_input1 = op_code == `LUI ||  op_code == `AUIPC ? U_imm : reg1;
+reg [63:0] alu_input2 = 0;//IsInp2Const ? inp2_const : reg2;
+reg [63:0] alu_input1 = 0;//op_code == `LUI ||  op_code == `AUIPC ? U_imm : reg1;
 
 reg input_signed1 = 0;
 reg input_signed2 = 0;
@@ -39,7 +39,7 @@ reg reset_alu = 0;
 
 reg[`REGLEN : 0] alu_res;
 
-ALU alu
+CPU_ALU alu
 (
     .clk(clock),
     .val1(alu_input1),
@@ -117,6 +117,8 @@ function void DecodeALU_func;
     if(DecodeOP_CODE()) begin
         reset_alu <= 1;
         state <= ALU_RESET;
+        alu_input2 <= IsInp2Const ? inp2_const : reg2;
+        alu_input1 <= op_code == `LUI || op_code == `AUIPC ? U_imm : reg1;
     end else begin
         illegal_insn <= 1;
         state <= Idle;

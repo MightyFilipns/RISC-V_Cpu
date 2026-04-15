@@ -49,7 +49,7 @@ wire bu_done;
 wire csr_hndl_done;
 reg submodule_reset;
 
-// Illegal instructions flags fomrn subsystems
+// Illegal instruction flags from subsystems
 wire ill_alu;
 wire ill_mmu;
 wire ill_bu;
@@ -57,7 +57,7 @@ wire ill_CSR_hndl;
 
 reg clear_illegal;
 
-// Write RD instructions flags fomrn subsystems
+// Write RD instructions flags from subsystems
 wire RD_alu;
 wire RD_mmu;
 wire RD_bu;
@@ -225,7 +225,7 @@ always @(posedge clock) begin
         if(write_to_rd && rd != 0) begin
             registers[rd] <= out_val;
         end
-        if(PC != new_pc_bu && ~ill_bu)
+        if(~ill_bu)
             PC <= new_pc_bu;
         else if(use_new_mret_pc)
             PC <= new_pc_mret;
