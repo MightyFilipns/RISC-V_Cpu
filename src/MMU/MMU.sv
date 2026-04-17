@@ -85,7 +85,7 @@ task WaitMem();
     end
 endtask
 
-function HandleLoadFinish();
+function void HandleLoadFinish();
     unique case (func3)
         `LB: out_val <= { {56{read_value[7]}},  read_value[7:0]  };
         `LH: out_val <= { {48{read_value[15]}}, read_value[15:0] };
@@ -126,6 +126,7 @@ function void HandleLoad();
     `LW: DataSize <= 32;
     `LWU: DataSize <= 32;
     `LD: DataSize <= 64;
+    // default: begin $display("Invalid funct3"); DataSize <= 69; end
     endcase
     write_to_rd <= 1;
 endfunction
@@ -137,6 +138,7 @@ function void HandleStore();
     `SH: DataSize <= 16;
     `SW: DataSize <= 32;
     `SD: DataSize <= 64;
+    // default: begin $display("Invalid funct3"); DataSize <= 69; end
     endcase
     write_value <= rs2_v;
     do_store <= 1;

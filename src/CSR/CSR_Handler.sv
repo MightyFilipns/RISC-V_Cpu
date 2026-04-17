@@ -75,6 +75,8 @@ typedef enum bit[3:0]
 
 csr_decode_state state = Idle;
 
+reg inited = 0;
+
 always @(posedge clock) begin
     MCYCLE <= MCYCLE + 1;
     if(done)
@@ -103,7 +105,12 @@ always @(posedge clock) begin
         Decode: HandleSYSTEM();
         CSR_Handle: HandleCSR();
         ECALL_Handle: HandleSYSTEM_SPECIAL();
+        default: begin end
     endcase
+    if(!inited) begin
+        SetupCSRs();
+        inited <= 1;
+    end
 end
 
 task static HandleSYSTEM();
@@ -303,6 +310,7 @@ if(current_privilege >= min_privlg) begin
     `RET_CSR(MCONFIGPTR)
     `RET_CSR(MENVCFG)
     `RET_CSR(FCSR)
+    `RET_CSR(MHARTID)
     FFLAGS_ID: return {{59{1'b0}} ,FCSR[4:0]};
     FRM_ID: return {{57{1'b0}}, FCSR[7:5], {4{1'b0}}};
     // TODO: handle HW perf counters

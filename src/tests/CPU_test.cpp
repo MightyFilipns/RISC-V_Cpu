@@ -18,19 +18,21 @@ namespace fs = std::filesystem;
 #include "/usr/share/verilator/include/verilated.h"
 #include "/usr/share/verilator/include/verilated_funcs.h"
 #include "/usr/share/verilator/include/verilated_vcd_c.h"
-#include "/home/Filip/.teroshdl/build/VRISC_V_Cpu.h"
-#include "/home/Filip/.teroshdl/build/VRISC_V_Cpu___024root.h"
+//#include "/home/Filip/.teroshdl/build/VRISC_V_Cpu.h"
+//#include "/home/Filip/.teroshdl/build/VRISC_V_Cpu___024root.h"
+#include "VRISC_V_Cpu.h"
+#include "VRISC_V_Cpu___024root.h"
 using namespace std;
 
 const int mem_size = 20000;
 void* cpu_memory = nullptr;
 
 constexpr bool Single_test = false;
-const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ua-p-amoadd_d";
+const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ui-p-srliw";
 
 const char * test_dir = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/";
 // string test_prefix = "rv64um-p-";
-string test_prefix = "rv64ua-p-";
+string test_prefix = "rv64ui-p-";
 int RunTest(const char * str, bool do_trace);
 void RunAllTests();
 
@@ -115,6 +117,8 @@ int RunTest(const char * str, bool do_trace)
 	// Tick the clock until we are done
 	int cycle = 1;
 	tb->clock = 0;
+
+	bool max_cycle = false;
 	while(!Verilated::gotFinish())
 	{
 		// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
@@ -139,7 +143,7 @@ int RunTest(const char * str, bool do_trace)
 					case 16: tb->read_value = *reinterpret_cast<uint16_t*>(static_cast<char*>(cpu_memory) + addr); break;
 					case 32: tb->read_value = *reinterpret_cast<uint32_t*>(static_cast<char*>(cpu_memory) + addr); break;
 					case 64: tb->read_value = *reinterpret_cast<uint64_t*>(static_cast<char*>(cpu_memory) + addr); break;
-					default: assert(0);
+					default: cout << endl << "Data Size: " << tb->DataSize << endl; m_trace->dump(cycle); m_trace->flush(); assert(0);
 				}
 				tb->load_done = true;
 			}
@@ -151,7 +155,7 @@ int RunTest(const char * str, bool do_trace)
 					case 16: *reinterpret_cast<uint16_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
 					case 32: *reinterpret_cast<uint32_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
 					case 64: *reinterpret_cast<uint64_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
-					default: assert(0);
+					default: cout << endl << "Data Size: " << tb->DataSize << endl; m_trace->dump(cycle); m_trace->flush(); assert(0);
 				}
 			}
 		}
@@ -176,6 +180,7 @@ int RunTest(const char * str, bool do_trace)
         if(cycle == 150000)
         {
         	cout << "Max cycle count exceeded. Exiting " << endl;
+			max_cycle = true;
         	break;
         }
 	}
@@ -188,7 +193,7 @@ int RunTest(const char * str, bool do_trace)
 
 	// cout << "Result: " << res << " Test res:" << test_res << " GP res: " << gp << " Failed test id: " << failed_test << endl;
 
-	if(failed_test == 0)
+	if(failed_test == 0 && !max_cycle)
 	{
 		cout << "TEST PASSED" << endl;
 	}

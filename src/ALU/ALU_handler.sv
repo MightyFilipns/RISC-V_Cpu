@@ -101,6 +101,8 @@ else
         DecodeALU: DecodeALU_func();
         ALU_RESET: begin
             reset_alu <= 1;
+            alu_input2 <= IsInp2Const ? inp2_const : reg2;
+            alu_input1 <= op_code == `LUI || op_code == `AUIPC ? U_imm : reg1;
             state <= WaitALU;
         end
         WaitALU: begin
@@ -117,8 +119,6 @@ function void DecodeALU_func;
     if(DecodeOP_CODE()) begin
         reset_alu <= 1;
         state <= ALU_RESET;
-        alu_input2 <= IsInp2Const ? inp2_const : reg2;
-        alu_input1 <= op_code == `LUI || op_code == `AUIPC ? U_imm : reg1;
     end else begin
         illegal_insn <= 1;
         state <= Idle;

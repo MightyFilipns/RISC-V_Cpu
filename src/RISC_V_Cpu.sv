@@ -75,7 +75,7 @@ wire use_new_mret_pc;
 assign do_load = mmu_do_load | fetch_do_load;
 assign do_store = mmu_do_store;
 assign eff_addr = fetch_do_load ? fetch_eff_addr : mmu_eff_addr;
-assign DataSize = mmu_data_size | fetch_data_size;
+assign DataSize = fetch_data_size | mmu_data_size;
 
 `ifndef SYNTHESIS
 initial registers[2] = 2500;  // Stack pointer
@@ -173,6 +173,7 @@ always @(posedge clock) begin
     end
     Decode: begin
         // Wait until data is retrived
+        fetch_data_size <= 0;
         if(load_done) begin
             fetch_do_load <= 0;
             current_insn <= read_value[31 : 0];

@@ -43,6 +43,15 @@ always @(posedge clock) begin
         endcase
         write_rd <= current_insn[6:0] == `JALR || current_insn[6:0] == `JAL;
     end
+    if(calc_return) begin
+        if(calc_res)
+            new_PC <= PC + b_imm;
+        else
+            new_PC <= Pc_next;
+
+        done <= 1;
+        calc_return <= 0;
+    end
 end
 
 function void HandleJALR();
@@ -61,19 +70,8 @@ reg calc_return = 0;
 reg calc_res = 0;
 
 function void HandleBranchInsn();
-    if(calc_return) begin
-        calc_res <= ReturnShouldBranch();
-    end else begin
-        if(calc_res)
-            new_PC <= PC + b_imm;
-        else
-            new_PC <= Pc_next;
-
-        done <= 1;
-        calc_return <= 0;
-    end
-
-
+    calc_res <= ReturnShouldBranch();
+    calc_return <= 1;
 endfunction
 
 function bit ReturnShouldBranch();

@@ -82,8 +82,6 @@ always @(posedge clk) begin
     Init: begin
         unsigned_val1[63:0] <= (cond1 ? alt_val1 : val1) & mask32bit;
         unsigned_val2[63:0] <= (cond2 ? alt_val2 : val2) & mask32bit;
-        sh_inp1 <= return_32bit ? {{32{1'b0}}, unsigned_val1[31:0]} : unsigned_val1;
-        sh_amt <= return_32bit ? {1'b0, unsigned_val2[4:0]} : unsigned_val2[5:0];
         special_case <= 0;
         state <= Calculate;
     end
@@ -93,12 +91,12 @@ always @(posedge clk) begin
     else
         is_result_negative <= 0;
         unique case(operation)
-            OpMul:                  begin MUL(); mul_state <= mul_St1; end
-            OpDiv:                  unsigned_result[63:0]  <= DIV();
-            OpMod:                  unsigned_result[63:0]  <= MOD();
+            OpMul:                  MUL();
+            OpDiv:                  DIV_MOD(0);
+            OpMod:                  DIV_MOD(1);
             OpShiftRight,
             OpShiftLeft,
-            OpShiftRightArthimetic: begin LogicShifter(operation == OpShiftLeft, operation == OpShiftRightArthimetic); sh_state <= St1; end
+            OpShiftRightArthimetic: LogicShifter(operation == OpShiftLeft, operation == OpShiftRightArthimetic);
             OpAdd:                  unsigned_result[64:0]  <= ADD();
             OpSub:                  unsigned_result[64:0]  <= SUB();
             OpSetLessThan:          unsigned_result[63:0]  <= SLT();
@@ -123,48 +121,62 @@ always @(posedge clk) begin
     endcase
 end
 
-typedef enum bit[1 : 0]
+typedef enum bit[2 : 0]
 {
     Idle_shifter,
+    St0,
     St1,
     St2,
     St3
 } shifter_state_e;
 
-shifter_state_e sh_state = Idle_shifter;
+shifter_state_e sh_state = St0;
 
 
 reg[63:0] pre;
 reg[63:0] res;
+reg fill_bit = 0;
 task automatic LogicShifter(input is_left, input arth);
     logic[63:0] res2;
     logic [63:0] s0, s1, s2, s3, s4;
     
     case(sh_state)
         Idle_shifter: begin end
+        St0: begin
+            sh_inp1 <= return_32bit ? {arth ? {32{unsigned_val1[31]}} : 32'b0, unsigned_val1[31:0]} : unsigned_val1;
+            sh_amt <= return_32bit ? {1'b0, unsigned_val2[4:0]} : unsigned_val2[5:0];
+            sh_state <= St1;
+            if(arth) begin
+                fill_bit <= return_32bit ? unsigned_val1[31] : unsigned_val1[63];
+            end else begin
+                fill_bit <= 0;
+            end
+
+        end
         St1: begin
-                for (integer i = 0; i < 64; i = i + 1)
-                    pre[i] = is_left ? sh_inp1[64-1-i] : sh_inp1[i];
-            
+            for (integer i = 0; i < 64; i = i + 1) begin
+                pre[i] <= is_left ? sh_inp1[64-1-i] : sh_inp1[i];
+            end
             sh_state <= St2;
         end
         St2: begin
-            s0 = sh_amt[0] ? {{1{pre[63]}},        pre[63:1]} : pre;
-            s1 = sh_amt[1] ? {{2{pre[63]}},         s0[63:2]} : s0;
-            s2 = sh_amt[2] ? {{4{pre[63]}},         s1[63:4]} : s1;
-            s3 = sh_amt[3] ? {{8{pre[63]}},         s1[63:8]} : s2;
-            s4 = sh_amt[4] ? {{16{pre[63]}},        s1[63:16]} : s3;
-            res <= sh_amt[5] ? {{32{pre[63]}},       s1[63:32]} : s4;
+            s0 = sh_amt[0] ? {{1{fill_bit}},        pre[63:1]} : pre;
+            s1 = sh_amt[1] ? {{2{fill_bit}},         s0[63:2]} : s0;
+            s2 = sh_amt[2] ? {{4{fill_bit}},         s1[63:4]} : s1;
+            s3 = sh_amt[3] ? {{8{fill_bit}},         s2[63:8]} : s2;
+            s4 = sh_amt[4] ? {{16{fill_bit}},        s3[63:16]} : s3;
+            res <= sh_amt[5] ? {{32{fill_bit}},       s4[63:32]} : s4;
             sh_state <= St3;
         end
         St3: begin
             for (integer i = 0; i < 64; i = i + 1)
                 res2[i] = is_left ? res[64-1-i] : res[i];
             
-            unsigned_result[63:0] <= res2;
-            sh_state <= Idle_shifter;
+            unsigned_result[63:0] <= return_32bit ? {{32{res2[31]}}, res2[31:0]} : res2;
+            sh_state <= St0;
             state <= Finalize;
         end
+        default: begin end
     endcase
 endtask
 
@@ -175,12 +187,12 @@ typedef enum bit[1 : 0]
     mul_St2
 } mult_state_e;
 
-mult_state_e mul_state = Idle_mult;
+mult_state_e mul_state = mul_St1;
 
 reg [127:0] mult_temp;
 task automatic MUL();
     case(mul_state)
-        Idle_shifter: begin end
+        Idle_mult: begin end
         mul_St1: begin
             mult_temp <= $unsigned(unsigned_val1) * $unsigned(unsigned_val2);
             mul_state <= mul_St2;
@@ -191,8 +203,10 @@ task automatic MUL();
             end else begin
                 unsigned_result <= mult_temp;
             end
-            mul_state <= Idle_mult;
+            mul_state <= mul_St1;
+            state <= Finalize;
         end
+        default: begin end
     endcase
 endtask
 
@@ -206,25 +220,84 @@ function automatic [63:0] MOD();
         return 0; //$unsigned(unsigned_val1[63:0]) % $unsigned(unsigned_val2[63:0]);
 endfunction
 
-function automatic [63:0] DIV();
+typedef enum bit[2 : 0]
+{
+    Idle_div,
+    div_St1,
+    div_St2,
+    div_St3,
+    div_St4
+} div_state_e;
+
+div_state_e div_state = div_St1;
+
+reg [6:0] div_index = 0;
+reg signed [127:0] remainder_temp;
+reg [127:0] quotient_temp;
+reg [127:0] denominator_reg;
+
+reg[63:0] quotient;
+reg[63:0] remainder;
+
+task automatic DIV_MOD(input do_mod);
     reg [63:0] lval1;
     reg [63:0] lval2;
     reg [63:0] res;
     lval1 = return_32bit ? {{32{1'b0}}, unsigned_val1[31:0]} : unsigned_val1;
     lval2 = return_32bit ? {{32{1'b0}}, unsigned_val2[31:0]} : unsigned_val2;
-
-    if(lval2[63:0] == 0) begin
-        res = 64'hFF_FF_FF_FF_FF_FF_FF_FF;
-        special_case <= 1;
-    end
-    else if (SignedOverFlow(lval1, lval2)) begin
-        res = return_32bit ? {{32{1'b0}}, 1'b1, {31{1'b0}}} : {1'b1, {63{1'b0}}};
-        special_case <= 1;
-    end else begin
-        res = 0; //$unsigned(unsigned_val1[63:0]) / $unsigned(unsigned_val2[63:0]);
-    end
-    return return_32bit ? {{32{1'b0}}, res[31:0]} : res;
-endfunction
+    case(div_state)
+        Idle_div: begin end
+        div_St1: begin
+            if(lval2[63:0] == 0) begin
+                unsigned_result[63:0] <= return_32bit ? 64'h00_00_00_00_FF_FF_FF_FF : 64'hFF_FF_FF_FF_FF_FF_FF_FF;
+                special_case <= 1;
+                state <= Finalize;
+            end
+            else if (SignedOverFlow(lval1, lval2)) begin
+                unsigned_result[63:0] <= return_32bit ? {{32{1'b0}}, 1'b1, {31{1'b0}}} : {1'b1, {63{1'b0}}};
+                special_case <= 1;
+                state <= Finalize;
+            end else begin
+                div_state <= div_St2;
+                quotient_temp <= 0;
+                div_index <= 63;
+                remainder_temp <= { {64{1'b0}}, unsigned_val1};
+                denominator_reg <=  {unsigned_val2, {64{1'b0}}};
+            end
+        end
+        div_St2: begin
+            if (div_index == 0)
+                div_state <= div_St3;
+        
+            if (remainder_temp >= 0) begin
+                quotient_temp[div_index] <= 1'b1;
+                remainder_temp <= {remainder_temp[((64*2)-2):0], 1'b0} - denominator_reg;
+            end
+            else begin
+                quotient_temp[div_index] <= 1'b0;
+                remainder_temp <= {remainder_temp[((64*2)-2):0], 1'b0} + denominator_reg;
+            end
+                div_index <= div_index - 1;
+        end
+        div_St3: begin
+            if (remainder_temp < 0) begin
+                quotient <= {(quotient_temp - (~quotient_temp))-1}[63:0];
+                remainder <= {(remainder_temp + denominator_reg) >>> 64}[63:0];
+            end
+            else begin
+                quotient <= {(quotient_temp - (~quotient_temp))}[63:0];
+                remainder <= {remainder_temp >> 64}[63:0];
+            end
+            div_state <= div_St4;
+        end
+        div_St4: begin
+            unsigned_result[63:0] <= do_mod ? remainder : quotient;
+            state <= Finalize;
+            div_state <= div_St1;
+        end
+        default: begin end
+    endcase
+endtask
 
 function automatic bit SignedOverFlow(input [63:0] in1, input [63:0] in2);
     if(val1_signed) begin
