@@ -117,7 +117,6 @@ else
 end
 function void DecodeALU_func;
     if(DecodeOP_CODE()) begin
-        reset_alu <= 1;
         state <= ALU_RESET;
     end else begin
         illegal_insn <= 1;

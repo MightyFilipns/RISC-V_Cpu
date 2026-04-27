@@ -16,6 +16,10 @@ reg [`REGLEN : 0] registers[32];
 reg [`REGLEN : 0] PC;
 reg [31:0] current_insn;
 reg [1:0] current_mode = 3;
+// U - 0
+// S - 1
+// M - 3
+
 
 reg [`REGLEN : 0] fetch_eff_addr;
 
@@ -34,6 +38,10 @@ reg [`REGLEN : 0] t2;
 reg [`REGLEN : 0] out_val = 0;
 reg mmu_do_load = 0;
 reg fetch_do_load;
+
+wire [63:0] SATP;
+wire SATP_update;
+reg IS_BARE = 1;
 
 reg mmu_do_store;
 reg [7:0] mmu_data_size;
@@ -72,10 +80,28 @@ wire [4:0] rd = current_insn[11:7];
 wire [63:0] new_pc_mret;
 wire use_new_mret_pc;
 
-assign do_load = mmu_do_load | fetch_do_load;
-assign do_store = mmu_do_store;
-assign eff_addr = fetch_do_load ? fetch_eff_addr : mmu_eff_addr;
-assign DataSize = fetch_data_size | mmu_data_size;
+reg do_load_main = 0;
+reg do_store_main = 0;
+reg [63:0] eff_addr_phy = 0;
+
+wire do_load_va = mmu_do_load | fetch_do_load;
+wire [63:0] va_addr = fetch_do_load ? fetch_eff_addr : mmu_eff_addr;
+
+wire trans_active = IS_BARE && current_mode != 3;
+
+wire SUM;
+wire MXR;
+
+reg trans_done;
+reg [7:0] main_data_size;
+
+assign do_load = trans_active ? (trans_done ? do_load_main : 1'b0) : do_load_va;
+assign do_store = trans_active ? (trans_done ? do_store_main : 1'b0) : mmu_do_store;
+assign eff_addr = trans_active ? eff_addr_phy : va_addr;
+
+wire [7:0] va_data_size = fetch_data_size | mmu_data_size;
+
+assign DataSize = trans_active ? main_data_size : va_data_size;
 
 `ifndef SYNTHESIS
 initial registers[2] = 2500;  // Stack pointer
@@ -159,10 +185,137 @@ CSR_Handler CSR_hndl(
     .done(csr_hndl_done),
     .new_pc(new_pc_mret),
     .current_pc(PC),
-    .use_new_pc(use_new_mret_pc)
+    .use_new_pc(use_new_mret_pc),
+    .SATP_o(SATP),
+    .SATP_update(SATP_update),
+    .SUM(SUM),
+    .MXR(MXR)
 );
 
+typedef enum bit[3:0]
+{
+    Idle_va,
+    Initial_va,
+    St1_va,
+    St2_va,
+    St3_va,
+    Finalize_va
+} va_translate_e;
+
+va_translate_e state_va = Idle_va;
+
+reg[1:0] trans_lvl = 0;
+
+wire [55:0] trans_base = {SATP[43:0], {12{1'b0}}};
+
+reg [55:0] trans_a = 0;
+
+wire [63:0] PTE_read = read_value;
+
+wire U_p = PTE_read[4];
+wire EXE_p = PTE_read[3];
+wire WRITE_p = PTE_read[2];
+wire READ_p = PTE_read[1];
+wire VALID_p = PTE_read[0];
+
+reg PTE_valid = 0;
+
 always @(posedge clock) begin
+    if (do_store_main) begin
+        do_load_main <= 0;
+    end
+    if (load_done) begin
+        do_load_main <= 0;
+    end
+    if(SATP_update)
+        IS_BARE <= SATP[63:60] == 0;
+    if(!IS_BARE && (do_load_va | mmu_do_store) && state_va == Idle_va && trans_active) begin
+        state_va <= Initial_va;
+    end
+    unique case(state_va)
+        Idle_va: begin end
+        Initial_va: begin
+            trans_a <= trans_base;
+            trans_lvl <= 2;
+            state_va <= St1_va;
+        end
+        St1_va: begin
+            // TODO: check if va_addr is valid
+            eff_addr_phy <= {{8{1'b0}}, trans_a + va_addr[38:30]*8};
+            main_data_size <= 64;
+            do_load_main <= 1;
+            state_va <= St2_va;
+            // PMA PMP check
+        end
+        St2_va: begin
+            if (load_done) begin
+                state_va <= St3_va;
+                do_load_main <= 0;
+                PTE_valid <= 1;
+                state_va <= St3_va;
+            end
+        end
+        St3_va: begin
+            if (PTE_read[63] || |PTE_read[62:61] || |PTE_read[60:54]) begin
+                // TODO: page fault
+                PTE_valid <= 0;
+            end
+            if (!VALID_p || (WRITE_p && !READ_p)) begin
+                // TODO: invalid PTE page fault
+                PTE_valid <= 0;
+            end
+            if (READ_p || EXE_p) begin
+                // update A and D bits
+                // LEAF pte
+                state_va <= Finalize_va;
+                if (trans_lvl > 0) begin
+                    // TODO: Check for misaligned superpages
+                end
+                unique case(current_mode)
+                    `USER: begin
+                        if (!U_p) begin
+                            PTE_valid <= 0;
+                        end
+                    end
+                    `SUPERVISOR: begin
+                        if (U_p && !SUM) begin
+                            PTE_valid <= 0;
+                        end
+                    end
+                    `HYPERVISOR: begin end // Unimplemented
+                    `MACHINE: begin
+                        // TODO: check MPRV and MPP
+                    end
+                endcase
+                if ((mmu_do_load && !READ_p) ||
+                    (mmu_do_store && !WRITE_p) ||
+                    (fetch_do_load && !EXE_p))
+                begin
+                    PTE_valid <= 0;
+                end
+            end else if (trans_lvl != 0) begin
+                state_va <= St1_va;
+                trans_lvl <= trans_lvl - 1;
+                trans_a <= {PTE_read[53:10], {12{1'b0}}};
+            end else begin
+                PTE_valid <= 0;
+                // Raise Exception
+            end
+        end
+        Finalize_va: begin
+            eff_addr_phy[11:0] <= va_addr[11:0];
+            // TODO: superpages
+            eff_addr_phy[55:12] <= PTE_read[53:10];
+            eff_addr_phy[63:56] <= 0;
+            state_va <= Idle_va;
+
+            main_data_size <= va_data_size;
+            do_load_main <= do_load_va;
+            do_store_main <= mmu_do_store;
+        end
+    endcase
+
+
     unique case(state)
     Fetch: begin
         clear_illegal <= 0;

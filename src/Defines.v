@@ -187,4 +187,9 @@
 `define EXT_32(val) {{32{val[31]}}, val[31:0]}
 `define SIM_STOP (`ifdef SYNTHESIS begin end `endif `ifndef SYNTHESIS $stop `endif)
 
+`define USER 0
+`define SUPERVISOR 1
+`define HYPERVISOR 2
+`define MACHINE 3
+
 `endif

@@ -1,4 +1,4 @@
-module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc);
+module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR);
 `include "Defines.v"
 input wire clock;
 input wire [63:0] val1;
@@ -14,6 +14,11 @@ output reg write_rd;
 input wire[63:0] current_pc;
 output reg[63:0] new_pc;
 output reg use_new_pc;
+output wire [63:0] SATP_o;
+output reg SATP_update;
+
+output wire SUM;
+output wire MXR;
 
 reg[63:0] val1_local = 0;
 reg[2:0] f3 = 0; //current_insn[14:12];
@@ -21,8 +26,18 @@ reg[63:0] uimm = 0;//{{58{1'b0}}, current_insn[20:15]};
 wire[4:0] rs1 = current_insn[19:15];
 wire[4:0] rd = current_insn[11:7];
 
+assign SATP_o = SATP;
+assign SUM = MSTATUS[18];
+assign MXR = MSTATUS[19];
+
+
 `define DEF_CSR(name, ID) reg [`REGLEN:0] name; localparam name``_ID = ID;
+`define DEF_CSR_SHADOW(name, ID) localparam name``_ID = ID;
 `define RET_CSR(name) name``_ID: return name;
+
+// SSTATUS_ID: WriteToSSTATUS(inp);
+
+`define WRT_CSR(name) name``_ID: WriteTo``name``(inp);
 
 // TODO: add mem mapped CSR mtime and mtimecmp
 
@@ -55,6 +70,21 @@ localparam FFLAGS_ID = 'hC01;
 `DEF_CSR(MCONFIGPTR, 'hF15)
 `DEF_CSR(MENVCFG, 'h30A)
 
+`DEF_CSR_SHADOW(SSTATUS, 'h100)
+`DEF_CSR(STVEC, 'h105)
+`DEF_CSR(SIP, 'h144)
+`DEF_CSR(SIE, 'h104)
+`DEF_CSR(SCOUNTEREN, 'h106)
+`DEF_CSR(SSCRATCH, 'h140)
+`DEF_CSR(SEPC, 'h141)
+`DEF_CSR(SCAUSE, 'h142)
+`DEF_CSR(STVAL, 'h143)
+`DEF_CSR(SENVCFG, 'h10A)
+`DEF_CSR(SATP, 'h180)
+
+
+wire[3:0] VIRTUAL_MODE = SATP[63:60]; 
+
 reg [11 : 0] CSRi = 0; 
 
 wire read_only_reg = CSRi[11:10] == 2'b11;
@@ -63,6 +93,8 @@ wire [1:0] min_privlg = CSRi[9:8];
 wire [11:0] f12 = current_insn[31:20];
 
 reg can_write = 0;
+
+reg can_read = 0;
 
 typedef enum bit[3:0]
 {
@@ -87,6 +119,9 @@ always @(posedge clock) begin
         illegal_insn <= 0;
         use_new_pc <= 0;
     end
+    if(SATP_update == 1)
+        SATP_update <= 0; 
+
     if(reset) 
         state <= Reset;
     case(state)
@@ -102,7 +137,10 @@ always @(posedge clock) begin
                 illegal_insn <= 1;
             end
         end
-        Decode: HandleSYSTEM();
+        Decode: begin
+            HandleSYSTEM();
+            can_read <= current_privilege >= min_privlg;
+        end
         CSR_Handle: HandleCSR();
         ECALL_Handle: HandleSYSTEM_SPECIAL();
         default: begin end
@@ -140,9 +178,12 @@ task automatic HandleCSR();
 endtask
 
 task static HandleSYSTEM_SPECIAL();
-    unique case(f12)
+    unique casez(f12)
     `MRET: HandleMRET();
+    `SRET: HandleSRET();
     `ECALL: HandleECALL();
+    //12'b0001001?????: begin end // SFENCE.VMA
+    default: begin $display("Unhaandled SYSTEM f12: %h", f12); end
     endcase
 
     state <= Idle;
@@ -156,6 +197,13 @@ task automatic HandleECALL();
     new_pc <= MTVEC;
     use_new_pc <= 1;
 endtask 
+
+task automatic HandleSRET();
+    // FIX
+    // TODO: set CSRs properly
+    new_pc <= SEPC;
+    use_new_pc <= 1;
+endtask
 
 task automatic HandleMRET();
     // TODO: set CSRs properly
@@ -210,7 +258,7 @@ endtask
 task static WriteCSR(input [63:0] inp);
     if(can_write) begin
         unique case(CSRi)
-        MSTATUS_ID: WriteToSTATUS(inp);
+        MSTATUS_ID: WriteToMSTATUS(inp);
         MTVEC_ID: WriteToMTVEC(inp);
         MIE_ID: WriteMIE(inp);
         MIP_ID: WriteMIP(inp);
@@ -222,6 +270,18 @@ task static WriteCSR(input [63:0] inp);
         FRM_ID: WriteToFRM(inp);
         FFLAGS_ID: WriteToFFALGS(inp);
         MSCRATCH_ID: WriteToMSCRATCH(inp);
+
+        SSTATUS_ID: WriteToSSTATUS(inp);
+        `WRT_CSR(STVEC)
+        `WRT_CSR(SCOUNTEREN)
+        `WRT_CSR(SIP)
+        `WRT_CSR(SIE)
+        `WRT_CSR(SSCRATCH)
+        `WRT_CSR(SEPC)
+        `WRT_CSR(SCAUSE)
+        `WRT_CSR(STVAL)
+        `WRT_CSR(SENVCFG)
+        `WRT_CSR(SATP)
         // TODO: MENVCFG for U mode
         default: begin end //$display("Unhandled CSR index: %x", CSRi);
         endcase
@@ -255,7 +315,7 @@ function static bit ValidateInterruptID(input IsInterrupt, input[62:0] ExCode);
 endfunction
 
 
-task static WriteToSTATUS(input [63:0] inp);
+task static WriteToMSTATUS(input [63:0] inp);
     MSTATUS[1] <= inp[1]; // SIE
     MSTATUS[3] <= inp[3]; // MIE
     MSTATUS[24:5] <= inp[24:5];
@@ -263,11 +323,25 @@ task static WriteToSTATUS(input [63:0] inp);
     MSTATUS[63] <= inp[63];
 endtask
 
+task static WriteToSSTATUS(input [63:0] inp);
+    MSTATUS[1] <= inp[1]; // SIE
+    MSTATUS[3] <= inp[3]; // MIE
+    MSTATUS[24:5] <= inp[24:5];
+    MSTATUS[33:32] <= inp[33:32];
+endtask
+
 task static WriteToMTVEC(input [63:0] inp);
     if(inp[1:0] < 2) begin
         MTVEC[1:0] <= inp[1:0];
     end
     MTVEC[63:2] <= inp[63:2];
+endtask
+
+task static WriteToSTVEC(input [63:0] inp);
+    if(inp[1:0] < 2) begin
+        STVEC[1:0] <= inp[1:0];
+    end
+    STVEC[63:2] <= inp[63:2];
 endtask
 
 task static WriteMIE(input [63:0] inp);
@@ -287,8 +361,48 @@ task static WriteMIP(input [63:0] inp);
 endtask
 
 
+task static WriteToSIE(input [63:0] inp);
+endtask
+
+task static WriteToSIP(input [63:0] inp);
+endtask
+
+task static WriteToSCOUNTEREN(input [63:0] inp);
+endtask
+
+task static WriteToSSCRATCH(input [63:0] inp);
+    SSCRATCH <= inp;
+endtask
+
+task static WriteToSEPC(input [63:0] inp);
+    SEPC[63:1] <= inp[63:1];
+endtask
+
+// TODO: validate inp
+task static WriteToSCAUSE(input [63:0] inp);
+    SCAUSE <= inp;
+endtask
+
+task static WriteToSTVAL(input [63:0] inp);
+    STVAL <= inp;
+endtask
+
+task static WriteToSENVCFG(input [63:0] inp);
+    SENVCFG[7:0] <= inp[7:0];
+    SENVCFG[33:32] <= inp[33:32];
+endtask
+
+task static WriteToSATP(input [63:0] inp);
+    if(inp[63:60] == 0 || inp[63:60] == 8) begin
+        SATP[63:60] <= inp[63:60];
+    end
+    SATP[59:0] <= inp[59:0];
+
+    SATP_update <= 1;
+endtask
+
 function bit[`REGLEN : 0] ReadCSR();
-if(current_privilege >= min_privlg) begin
+if(can_read) begin
     unique case(CSRi)
     MISA_ID: return MISA;
     MVENDORID_ID: return MVENDORID;
@@ -311,8 +425,22 @@ if(current_privilege >= min_privlg) begin
     `RET_CSR(MENVCFG)
     `RET_CSR(FCSR)
     `RET_CSR(MHARTID)
+
+    `RET_CSR(STVEC)
+    `RET_CSR(SIP)
+    `RET_CSR(SIE)
+    `RET_CSR(SCOUNTEREN)
+    `RET_CSR(SSCRATCH)
+    `RET_CSR(SEPC)
+    `RET_CSR(SCAUSE)
+    `RET_CSR(STVAL)
+    `RET_CSR(SENVCFG)
+    `RET_CSR(SATP)
+
     FFLAGS_ID: return {{59{1'b0}} ,FCSR[4:0]};
     FRM_ID: return {{57{1'b0}}, FCSR[7:5], {4{1'b0}}};
+
+    SSTATUS_ID: return {{30{1'b0}}, MSTATUS[33:0]};
     // TODO: handle HW perf counters
     default: return 69; // throw some kind of exception or error???
     endcase
@@ -321,8 +449,14 @@ endfunction
 
 task static SetupCSRs();
     MISA <= 0;
+    
+    MISA[63:62] <= 2;
+    MISA[0] <= 1; // A
     MISA[8] <= 1; // I
     MISA[12] <= 1; // M
+    MISA[18] <= 1; // Supervisor
+    // MISA[2] <= 1; // C
+
     MIMPID <= 0;
     MSTATUS <= 0;
     MVENDORID <= 0;
@@ -344,6 +478,12 @@ task static SetupCSRs();
     MCONFIGPTR <= 0;
     MENVCFG <= 0;
     FCSR <= 0;
+
+    SIP <= 0;
+    SIE <= 0;
+    SCOUNTEREN <= 0;
+    SEPC <= 0;
+    SENVCFG <= 0;
 endtask
 
 endmodule

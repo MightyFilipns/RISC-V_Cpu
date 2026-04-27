@@ -17,17 +17,20 @@ wire [63:0] i_imm = { {52{current_insn[31]}}, current_insn[31:20]};
 wire [63:0] b_imm = { {52{current_insn[31]}}, current_insn[7], current_insn[30:25], current_insn[11:8], 1'b0 };
 wire [63:0] j_imm = { {44{current_insn[31]}}, current_insn[19:12], current_insn[20], current_insn[30:21], 1'b0};
 
-wire LessU = reg1 < reg2;
-wire LessS = $signed(reg1) < $signed(reg2);
-wire Equal = reg1 == reg2;
+reg LessU = 0;// reg1 < reg2;
+reg LessS = 0;//$signed(reg1) < $signed(reg2);
+reg Equal = 0;//reg1 == reg2;
 
 wire [63:0] Pc_next = PC + 4;
 
 typedef enum bit[1 : 0]
 {
     Idle,
-    Brnach
+    DoCompare,
+    SetPc
 } branch_unit_state_e;
+
+branch_unit_state_e state = Idle;
 
 always @(posedge clock) begin
     if(done)
@@ -43,15 +46,25 @@ always @(posedge clock) begin
         endcase
         write_rd <= current_insn[6:0] == `JALR || current_insn[6:0] == `JAL;
     end
-    if(calc_return) begin
-        if(calc_res)
+    unique case(state)
+    Idle: begin end
+    DoCompare: begin
+        LessU <= reg1 < reg2;
+        LessS <= $signed(reg1) < $signed(reg2);
+        Equal <= reg1 == reg2;
+        state <= SetPc;
+    end
+    SetPc: begin
+        if(ReturnShouldBranch())
             new_PC <= PC + b_imm;
         else
             new_PC <= Pc_next;
 
         done <= 1;
-        calc_return <= 0;
+        state <= Idle;
     end
+    default: begin end
+    endcase
 end
 
 function void HandleJALR();
@@ -66,12 +79,13 @@ function void HandleJAL();
     done <= 1;
 endfunction
 
-reg calc_return = 0;
-reg calc_res = 0;
+//reg calc_return = 0;
+//reg calc_res = 0;
 
 function void HandleBranchInsn();
-    calc_res <= ReturnShouldBranch();
-    calc_return <= 1;
+    state <= DoCompare;
+    //calc_res <= ReturnShouldBranch();
+    //calc_return <= 1;
 endfunction
 
 function bit ReturnShouldBranch();

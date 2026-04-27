@@ -86,10 +86,11 @@ always @(posedge clk) begin
         state <= Calculate;
     end
     Calculate: begin
-    if(is_signed_res)
-        DetermineSign();
-    else
-        is_result_negative <= 0;
+        if(is_signed_res) begin
+            DetermineSign();
+        end else begin
+            is_result_negative <= 0;
+        end
         unique case(operation)
             OpMul:                  MUL();
             OpDiv:                  DIV_MOD(0);
@@ -209,7 +210,7 @@ task automatic MUL();
         default: begin end
     endcase
 endtask
-
+/*
 // TODO: properly check for signed overflow
 function automatic [63:0] MOD();
     if(unsigned_val2[63:0] == 0)
@@ -219,10 +220,12 @@ function automatic [63:0] MOD();
     else
         return 0; //$unsigned(unsigned_val1[63:0]) % $unsigned(unsigned_val2[63:0]);
 endfunction
-
+*/
 typedef enum bit[2 : 0]
 {
     Idle_div,
+    div_St0,
+    div_check,
     div_St1,
     div_St2,
     div_St3,
@@ -239,25 +242,70 @@ reg [127:0] denominator_reg;
 reg[63:0] quotient;
 reg[63:0] remainder;
 
+reg [63:0] lval1;
+reg [63:0] lval2;
+
+reg flag1;
+reg flag2;
+reg flag3;
+reg flag4;
+
 task automatic DIV_MOD(input do_mod);
-    reg [63:0] lval1;
-    reg [63:0] lval2;
+
     reg [63:0] res;
-    lval1 = return_32bit ? {{32{1'b0}}, unsigned_val1[31:0]} : unsigned_val1;
-    lval2 = return_32bit ? {{32{1'b0}}, unsigned_val2[31:0]} : unsigned_val2;
+    reg do_div;
     case(div_state)
         Idle_div: begin end
+        div_St0: begin
+            lval1 <= return_32bit ? {{32{1'b0}}, unsigned_val1[31:0]} : unsigned_val1;
+            lval2 <= return_32bit ? {{32{1'b0}}, unsigned_val2[31:0]} : unsigned_val2;
+            div_state <= div_check;
+        end
+        div_check: begin
+            flag1 <= lval2[63:0] == 0;
+            flag2 <= lval1[63] == 1 && lval1[62:0] == 0 && &lval2[63:0] == 1 && val1_signed && do_mod;
+            flag3 <= SignedOverFlow(lval1, lval2) && !do_mod;
+            flag4 <= lval2 > lval1;
+            div_state <= div_St1;
+        end
         div_St1: begin
-            if(lval2[63:0] == 0) begin
-                unsigned_result[63:0] <= return_32bit ? 64'h00_00_00_00_FF_FF_FF_FF : 64'hFF_FF_FF_FF_FF_FF_FF_FF;
+            if(flag1) begin
+                if(do_mod) begin
+                    unsigned_result[63:0] <= val1;
+                end else begin
+                    unsigned_result[63:0] <= return_32bit ? 64'h00_00_00_00_FF_FF_FF_FF : 64'hFF_FF_FF_FF_FF_FF_FF_FF;
+                end
+                do_div = 1;
                 special_case <= 1;
                 state <= Finalize;
+                div_state <= div_St0;
             end
-            else if (SignedOverFlow(lval1, lval2)) begin
+            if(flag2) begin
+                unsigned_result[63:0] <= 0;
+                special_case <= 1;
+                do_div = 1;
+                state <= Finalize;
+                div_state <= div_St0;
+            end
+            if (flag3) begin
                 unsigned_result[63:0] <= return_32bit ? {{32{1'b0}}, 1'b1, {31{1'b0}}} : {1'b1, {63{1'b0}}};
                 special_case <= 1;
+                do_div = 1;
                 state <= Finalize;
-            end else begin
+                div_state <= div_St0;
+            end
+            if(flag4) begin
+                if (do_mod) begin
+                    unsigned_result[63:0] <= return_32bit ? {{32{lval1[31]}}, lval1[31:0]} : lval1;
+                end else begin
+                    unsigned_result[63:0] <= 0;
+                end
+                special_case <= 1;
+                do_div = 1;
+                state <= Finalize;
+                div_state <= div_St0;
+            end
+            if(!do_div) begin
                 div_state <= div_St2;
                 quotient_temp <= 0;
                 div_index <= 63;
@@ -272,12 +320,13 @@ task automatic DIV_MOD(input do_mod);
             if (remainder_temp >= 0) begin
                 quotient_temp[div_index] <= 1'b1;
                 remainder_temp <= {remainder_temp[((64*2)-2):0], 1'b0} - denominator_reg;
+                // $display("Index: %d, Data: %h, v1: %h, v2: %h", div_index, {{remainder_temp[((64*2)-2):0], 1'b0} - denominator_reg}, {remainder_temp[((64*2)-2):0], 1'b0}, denominator_reg);
             end
             else begin
                 quotient_temp[div_index] <= 1'b0;
                 remainder_temp <= {remainder_temp[((64*2)-2):0], 1'b0} + denominator_reg;
             end
-                div_index <= div_index - 1;
+            div_index <= div_index - 1;
         end
         div_St3: begin
             if (remainder_temp < 0) begin
@@ -293,7 +342,7 @@ task automatic DIV_MOD(input do_mod);
         div_St4: begin
             unsigned_result[63:0] <= do_mod ? remainder : quotient;
             state <= Finalize;
-            div_state <= div_St1;
+            div_state <= div_St0;
         end
         default: begin end
     endcase
@@ -321,11 +370,11 @@ function automatic [64:0] SUB();
 endfunction
 
 function automatic [63:0] SLT();
-    return {{63{1'b0}}, return_32bit ? $signed(val1[31:0]) < $signed(val2[31:0]) : $signed(val1) < $signed(val2)};
+    return {{63{1'b0}}, $signed(val1) < $signed(val2)};
 endfunction
 
 function automatic [63:0] SLTU();
-    return {{63{1'b0}}, $unsigned(unsigned_val1) < $unsigned(unsigned_val2)};
+    return {{63{1'b0}}, $unsigned(val1) < $unsigned(val2)};
 endfunction
 
 function automatic [63:0] AND();

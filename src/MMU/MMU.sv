@@ -17,8 +17,8 @@ input wire load_done;
 output reg write_to_rd;
 output reg illegal_insn;
 input wire clear_illegal;
-
 import Atomic::*;
+
 
 reg [63:0] i_imm = 0;//{{52{current_insn[31]}}, current_insn[31:20] };
 reg [63:0] s_imm = 0;//{{52{current_insn[31]}}, current_insn[31:25],  current_insn[11:7]};
@@ -41,6 +41,13 @@ MMU_state_e state = Idle;
 
 reg [6:0] curr_insn = 0;
 
+reg is_valid = 0;
+reg is_wide = 0;
+reg res_set_valid_equals = 0;
+reg [63:0] v2;
+reg [63:0] v1;
+reg [3:0] comp_val;
+
 always @(posedge clock) begin
     if(done) begin
         done <= 0;
@@ -56,6 +63,11 @@ always @(posedge clock) begin
         func5 <= current_insn[31:27];
         i_imm <= {{52{current_insn[31]}}, current_insn[31:20] };
         s_imm <= {{52{current_insn[31]}}, current_insn[31:25],  current_insn[11:7]};
+
+        is_valid <= (current_insn[14:12] == `ATOMIC_WIDE) || (current_insn[14:12] == `ATOMIC_DOUBLE);
+        is_wide <= current_insn[14:12] == `ATOMIC_WIDE;
+        v2 <= (current_insn[14:12] == `ATOMIC_WIDE) ? `EXT_32(rs2_v) : rs2_v;
+        res_set_valid_equals <= res_set_valid && reseravtion_set == rs1_v;
     end
     if(clear_illegal)
         illegal_insn <= 0;
@@ -67,15 +79,43 @@ always @(posedge clock) begin
     endcase
 end
 
+typedef enum bit[1:0]
+{
+    Atomic_idle,
+    Atomic_st1,
+    Atomic_st2
+} Atomic_state_e;
+
+Atomic_state_e atc_state = Atomic_idle;
+
 task WaitMem();
     if (load_done) begin
         unique case (curr_insn)
             `LOAD: HandleLoadFinish();
-            //`ATOMIC: HandleAtomicFinish(func3, out_val, read_value, func5, rs1_v, rs2_v, write_value, do_store, DataSize, eff_addr, write_to_rd);
+            `ATOMIC: begin
+                atc_state <= Atomic_st1;
+                v1 <= is_wide ? `EXT_32(read_value) : read_value;
+
+            end
         endcase
-        done <= 1;
-        state <= Idle;
     end
+
+    unique case(atc_state)
+        Atomic_st1: begin
+            comp_val[0] <= $signed(v1) > $signed(v2);
+            comp_val[1] <= $unsigned(v1) > $unsigned(v2);
+            comp_val[2] <= $signed(v2) > $signed(v1);
+            comp_val[3] <= $unsigned(v2) > $unsigned(v1);
+            atc_state <= Atomic_st2;
+        end
+        Atomic_st2: begin
+            HandleAtomicFinish(func3, out_val, read_value, func5, rs1_v, rs2_v, write_value, do_store, DataSize, eff_addr, write_to_rd, is_wide, v2, v1, comp_val);
+            done <= 1;
+            state <= Idle;
+            atc_state <= Atomic_idle;
+        end
+        Atomic_idle: begin end
+    endcase
 
     // TODO: add store_done
     if (do_store || FailedSC) begin
@@ -95,6 +135,8 @@ function void HandleLoadFinish();
         `LHU: out_val <= read_value & 'h0000FFFF;
         `LWU: out_val <= read_value & 64'hFFFFFFFF;
     endcase
+    done <= 1;
+    state <= Idle;
 endfunction
 
 task HandleDataSize();
@@ -103,7 +145,7 @@ task HandleDataSize();
     `LOAD: HandleLoad();
     `STORE: HandleStore();
     `MISC_MEM: HandleFENCE();
-    //`ATOMIC: HandleAtomic(func3, DataSize, func5, eff_addr, rs1_v, rs2_v, do_load, do_store, write_value, write_to_rd, out_val, reseravtion_set, res_set_valid, FailedSC);
+    `ATOMIC: HandleAtomic(func3, DataSize, func5, eff_addr, rs1_v, rs2_v, do_load, do_store, write_value, write_to_rd, out_val, reseravtion_set, res_set_valid, FailedSC, is_valid, is_wide, res_set_valid_equals);
     default: begin state <= Idle; illegal_insn <= 1; end
     endcase
 endtask
