@@ -24,7 +24,7 @@ namespace fs = std::filesystem;
 #include "VRISC_V_Cpu___024root.h"
 using namespace std;
 
-const int mem_size = 20000;
+const int mem_size = 200000;
 void* cpu_memory = nullptr;
 
 constexpr bool Single_test = false;
@@ -106,6 +106,11 @@ int RunTest(const char * str, bool do_trace)
 				// cout << "Section size: " << section->get_size() << endl;
 				memcpy(cpu_memory,section->get_data(), section->get_size());
 			}
+			if (section->get_name() == ".text")
+			{
+				// cout << "relative offset: " << (section->get_offset() - 4096) << endl;
+				memcpy(static_cast<uint8_t*>(cpu_memory)+(section->get_offset() - 4096),section->get_data(), section->get_size());
+			}
 			if (section->get_name() == ".data")
 			{
 				// cout << "relative offset: " << (section->get_offset() - 4096) << endl;
@@ -175,6 +180,7 @@ int RunTest(const char * str, bool do_trace)
 		}
 		if ((addr < 0 || addr >= mem_size))
 		{
+			max_cycle = true;
 			break;
 		}
         if(cycle == 150000)

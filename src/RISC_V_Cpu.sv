@@ -15,7 +15,7 @@ output wire [7:0] DataSize;
 reg [`REGLEN : 0] registers[32];
 reg [`REGLEN : 0] PC;
 reg [31:0] current_insn;
-reg [1:0] current_mode = 3;
+wire [1:0] current_mode;
 // U - 0
 // S - 1
 // M - 3
@@ -87,7 +87,7 @@ reg [63:0] eff_addr_phy = 0;
 wire do_load_va = mmu_do_load | fetch_do_load;
 wire [63:0] va_addr = fetch_do_load ? fetch_eff_addr : mmu_eff_addr;
 
-wire trans_active = IS_BARE && current_mode != 3;
+wire trans_active = !IS_BARE && current_mode != 3;
 
 wire SUM;
 wire MXR;
@@ -95,8 +95,8 @@ wire MXR;
 reg trans_done;
 reg [7:0] main_data_size;
 
-assign do_load = trans_active ? (trans_done ? do_load_main : 1'b0) : do_load_va;
-assign do_store = trans_active ? (trans_done ? do_store_main : 1'b0) : mmu_do_store;
+assign do_load = trans_active ? do_load_main  : do_load_va;
+assign do_store = trans_active ? do_store_main : mmu_do_store;
 assign eff_addr = trans_active ? eff_addr_phy : va_addr;
 
 wire [7:0] va_data_size = fetch_data_size | mmu_data_size;
@@ -220,6 +220,8 @@ wire VALID_p = PTE_read[0];
 
 reg PTE_valid = 0;
 
+reg [20:12] VPN_p;
+
 always @(posedge clock) begin
     if (do_store_main) begin
         do_load_main <= 0;
@@ -229,7 +231,7 @@ always @(posedge clock) begin
     end
     if(SATP_update)
         IS_BARE <= SATP[63:60] == 0;
-    if(!IS_BARE && (do_load_va | mmu_do_store) && state_va == Idle_va && trans_active) begin
+    if((do_load_va | mmu_do_store) && state_va == Idle_va && trans_active) begin
         state_va <= Initial_va;
     end
     unique case(state_va)
@@ -238,24 +240,35 @@ always @(posedge clock) begin
             trans_a <= trans_base;
             trans_lvl <= 2;
             state_va <= St1_va;
+            VPN_p <= va_addr[38:30];
+            PTE_valid <= 1;
         end
         St1_va: begin
             // TODO: check if va_addr is valid
-            eff_addr_phy <= {{8{1'b0}}, trans_a + va_addr[38:30]*8};
+            eff_addr_phy <= {{8{1'b0}}, trans_a + VPN_p*8};
             main_data_size <= 64;
             do_load_main <= 1;
+            //trans_done <= 1;
             state_va <= St2_va;
             // PMA PMP check
+            if(!PTE_valid) begin
+                $display("Invalid PTE 3");
+                $finish();
+            end
         end
         St2_va: begin
             if (load_done) begin
-                state_va <= St3_va;
                 do_load_main <= 0;
+                //trans_done <= 0;
                 PTE_valid <= 1;
                 state_va <= St3_va;
             end
         end
         St3_va: begin
+            // TODO: check valid
+            if (!VALID_p) begin
+                PTE_valid <= 0;
+            end
             if (PTE_read[63] || |PTE_read[62:61] || |PTE_read[60:54]) begin
                 // TODO: page fault
                 PTE_valid <= 0;
@@ -295,14 +308,26 @@ always @(posedge clock) begin
                 end
             end else if (trans_lvl != 0) begin
                 state_va <= St1_va;
+                if (trans_lvl == 2) begin
+                    VPN_p <= va_addr[29:21];
+                end else begin
+                    VPN_p <= va_addr[20:12];
+                end
                 trans_lvl <= trans_lvl - 1;
                 trans_a <= {PTE_read[53:10], {12{1'b0}}};
             end else begin
                 PTE_valid <= 0;
+                $display("Invalid PTE 1 %h", PTE_read);
+                $finish();
                 // Raise Exception
             end
         end
         Finalize_va: begin
+            if(!PTE_valid) begin
+                $display("Invalid PTE 2");
+                $finish();
+            end
+
             eff_addr_phy[11:0] <= va_addr[11:0];
             // TODO: superpages
             eff_addr_phy[55:12] <= PTE_read[53:10];
@@ -312,6 +337,7 @@ always @(posedge clock) begin
             main_data_size <= va_data_size;
             do_load_main <= do_load_va;
             do_store_main <= mmu_do_store;
+            //trans_done <= 1;
         end
     endcase
 
@@ -327,7 +353,7 @@ always @(posedge clock) begin
     Decode: begin
         // Wait until data is retrived
         fetch_data_size <= 0;
-        if(load_done) begin
+        if(load_done && state_va == Idle_va) begin
             fetch_do_load <= 0;
             current_insn <= read_value[31 : 0];
             t1 <= registers[reg_source1];

@@ -6,7 +6,7 @@ input wire [31 : 0] current_insn;
 output reg illegal_insn;
 input wire clear_illegal;
 input wire reset;
-input wire [1 : 0] current_privilege;
+output reg [1 : 0] current_privilege;
 input wire insn_retired;
 output reg [`REGLEN : 0] read_csr;
 output reg done;
@@ -198,15 +198,33 @@ task automatic HandleECALL();
     use_new_pc <= 1;
 endtask 
 
+`define SIE 1
+`define SPIE 5
+`define SPP 8
+
 task automatic HandleSRET();
-    // FIX
-    // TODO: set CSRs properly
+    current_privilege <= {1'b0,  MSTATUS[`SPP]};
+
+    MSTATUS[`SPP] <= 0;
+    MSTATUS[`SIE] <= MSTATUS[`SPIE];
+    MSTATUS[`SPIE] <= 1;
+
     new_pc <= SEPC;
     use_new_pc <= 1;
 endtask
 
+`define MPV 39
+`define MIE 3
+`define MPIE 7
+
 task automatic HandleMRET();
-    // TODO: set CSRs properly
+    current_privilege <=  MSTATUS[12:11];
+
+    MSTATUS[`MPV] <= 0;
+    MSTATUS[12:11] <= 0;
+    MSTATUS[`MIE] <= MSTATUS[`MPIE];
+    MSTATUS[`MPIE] <= 1;
+
     new_pc <= MEPC;
     use_new_pc <= 1;
 endtask
@@ -448,6 +466,8 @@ end
 endfunction
 
 task static SetupCSRs();
+    current_privilege <= 3;
+
     MISA <= 0;
     
     MISA[63:62] <= 2;
