@@ -1,4 +1,4 @@
-module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR);
+module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR, raise_exe, exe_code);
 `include "Defines.v"
 input wire clock;
 input wire [63:0] val1;
@@ -19,6 +19,9 @@ output reg SATP_update;
 
 output wire SUM;
 output wire MXR;
+
+input wire raise_exe;
+input wire [5:0] exe_code;
 
 reg[63:0] val1_local = 0;
 reg[2:0] f3 = 0; //current_insn[14:12];
@@ -124,6 +127,9 @@ always @(posedge clock) begin
 
     if(reset) 
         state <= Reset;
+    if (raise_exe)
+        DoException(exe_code);
+
     case(state)
         Idle: begin end
         Reset: begin
@@ -190,12 +196,24 @@ task static HandleSYSTEM_SPECIAL();
     done <= 1; // TODO: dont set when and exception was thrown
 endtask
 
-task automatic HandleECALL();
+task automatic DoException(input [5:0] code);
     // TODO: handle vectored mode
-    // TODO: check mdelegate
-    WriteToMCAUSE(11); // hardcode to M mode call
-    new_pc <= MTVEC;
+    if(MEDELEG[code]) begin
+        WriteToSCAUSE({{58{1'b0}}, code});
+        new_pc <= STVEC;
+        current_privilege <= `SUPERVISOR;
+    end else begin
+        WriteToMCAUSE({{58{1'b0}}, code});
+        new_pc <= MTVEC;
+        current_privilege <= `MACHINE;
+    end
+
     use_new_pc <= 1;
+endtask
+
+
+task automatic HandleECALL();
+    DoException({4'b0000, current_privilege} | 6'b001000);
 endtask 
 
 `define SIE 1
@@ -300,12 +318,14 @@ task static WriteCSR(input [63:0] inp);
         `WRT_CSR(STVAL)
         `WRT_CSR(SENVCFG)
         `WRT_CSR(SATP)
+        `WRT_CSR(MEDELEG)
         // TODO: MENVCFG for U mode
         default: begin end //$display("Unhandled CSR index: %x", CSRi);
         endcase
     end
 endtask
 
+task static WriteToMEDELEG(input [63:0] inp); MEDELEG <= inp; endtask
 task static WriteToMCYCLE(input [63:0] inp); MCYCLE <= inp; endtask
 task static WriteToMINSTRET(input [63:0] inp); MINSTRET <= inp; endtask
 task static WriteToMCOUNTEREN(input [63:0] inp); MCOUNTEREN <= inp; endtask
@@ -454,6 +474,8 @@ if(can_read) begin
     `RET_CSR(STVAL)
     `RET_CSR(SENVCFG)
     `RET_CSR(SATP)
+    `RET_CSR(MEDELEG)
+
 
     FFLAGS_ID: return {{59{1'b0}} ,FCSR[4:0]};
     FRM_ID: return {{57{1'b0}}, FCSR[7:5], {4{1'b0}}};

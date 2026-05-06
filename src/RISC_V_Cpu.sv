@@ -1,4 +1,4 @@
-module RISC_V_Cpu(clock, do_load, do_store, DataSize, eff_addr, write_value, load_done, read_value);
+module RISC_V_Cpu(clock, do_load, do_store, DataSize, eff_addr, write_value, load_done, read_value, store_done);
 `include "Defines.v"
 input wire clock;
 
@@ -10,6 +10,7 @@ input wire [`REGLEN : 0] read_value;
 output wire [`REGLEN : 0] eff_addr;
 output wire do_load;
 output wire [7:0] DataSize;
+input wire store_done;
 
 // CPU registers
 reg [`REGLEN : 0] registers[32];
@@ -103,11 +104,15 @@ wire [7:0] va_data_size = fetch_data_size | mmu_data_size;
 
 assign DataSize = trans_active ? main_data_size : va_data_size;
 
+reg raise_exe;
+reg [5:0] exe_code;
+
 `ifndef SYNTHESIS
 initial registers[2] = 2500;  // Stack pointer
 initial registers[1] = 1500;  // Return pointer
 //initial registers[10] = 5;  // First func argument  b
 //initial registers[11] = 6;  // Second func argument f
+initial PC = 64'h80001000;
 `endif
 
 typedef enum bit[3:0]
@@ -139,7 +144,8 @@ MMU mmu(
     .write_value(write_value),
     .write_to_rd(RD_mmu),
     .illegal_insn(ill_mmu),
-    .clear_illegal(clear_illegal)
+    .clear_illegal(clear_illegal),
+    .store_done(store_done)
 );
 
 ALU_handler aluh(
@@ -189,7 +195,9 @@ CSR_Handler CSR_hndl(
     .SATP_o(SATP),
     .SATP_update(SATP_update),
     .SUM(SUM),
-    .MXR(MXR)
+    .MXR(MXR),
+    .raise_exe(raise_exe),
+    .exe_code(exe_code)
 );
 
 typedef enum bit[3:0]
@@ -199,7 +207,8 @@ typedef enum bit[3:0]
     St1_va,
     St2_va,
     St3_va,
-    Finalize_va
+    Finalize_va,
+    Error_st
 } va_translate_e;
 
 va_translate_e state_va = Idle_va;
@@ -222,77 +231,106 @@ reg PTE_valid = 0;
 
 reg [20:12] VPN_p;
 
+wire do_trans = (do_load_va | mmu_do_store);
+
+wire new_trans = do_trans ^ old_do_trans;
+
+reg old_do_trans = 0;
+
+task automatic RaiseExe(input logic [5:0] code);
+    raise_exe <= 1;
+    exe_code <= code;
+endtask
+
+
+
 always @(posedge clock) begin
     if (do_store_main) begin
-        do_load_main <= 0;
+        do_store_main <= 0;
     end
     if (load_done) begin
         do_load_main <= 0;
     end
     if(SATP_update)
         IS_BARE <= SATP[63:60] == 0;
-    if((do_load_va | mmu_do_store) && state_va == Idle_va && trans_active) begin
+    old_do_trans <= do_trans;
+    if(do_trans && state_va == Idle_va && trans_active && (!trans_done || new_trans)) begin
         state_va <= Initial_va;
+        trans_done <= 0;
+    end
+    if (raise_exe) begin
+        raise_exe <= 0;
     end
     unique case(state_va)
         Idle_va: begin end
+        Error_st: begin
+            if (use_new_mret_pc) begin
+                state_va <= Idle_va;
+                state <= Fetch;
+                clear_illegal <= 1;
+                PC <= new_pc_mret;
+            end
+        end
         Initial_va: begin
             trans_a <= trans_base;
             trans_lvl <= 2;
             state_va <= St1_va;
             VPN_p <= va_addr[38:30];
             PTE_valid <= 1;
+            //$display("Translating VA: %h", va_addr);
         end
         St1_va: begin
             // TODO: check if va_addr is valid
-            eff_addr_phy <= {{8{1'b0}}, trans_a + VPN_p*8};
+            //$display("READING AT: %h, ta %h, vpn: %h", {8'b0, trans_a + {{44{1'b0}}, VPN_p, 3'b000}}, trans_a, VPN_p);
+            eff_addr_phy <= {8'b0, trans_a + {{44{1'b0}}, VPN_p, 3'b000}};
             main_data_size <= 64;
             do_load_main <= 1;
-            //trans_done <= 1;
-            state_va <= St2_va;
             // PMA PMP check
-            if(!PTE_valid) begin
-                $display("Invalid PTE 3");
-                $finish();
-            end
+            state_va <= St2_va;
         end
         St2_va: begin
             if (load_done) begin
                 do_load_main <= 0;
-                //trans_done <= 0;
                 PTE_valid <= 1;
                 state_va <= St3_va;
             end
         end
         St3_va: begin
+            //$display("Checking PTE %h", PTE_read);
             // TODO: check valid
             if (!VALID_p) begin
                 PTE_valid <= 0;
+                //$display("ERR1");
             end
             if (PTE_read[63] || |PTE_read[62:61] || |PTE_read[60:54]) begin
                 // TODO: page fault
                 PTE_valid <= 0;
+                //$display("ERR2");
             end
             if (!VALID_p || (WRITE_p && !READ_p)) begin
                 // TODO: invalid PTE page fault
                 PTE_valid <= 0;
+                //$display("ERR3");
             end
             if (READ_p || EXE_p) begin
                 // update A and D bits
                 // LEAF pte
                 state_va <= Finalize_va;
                 if (trans_lvl > 0) begin
+                    //$display("SUPERPAGE LEAF");
                     // TODO: Check for misaligned superpages
                 end
                 unique case(current_mode)
                     `USER: begin
                         if (!U_p) begin
                             PTE_valid <= 0;
+                            //$display("ERR4");
                         end
                     end
                     `SUPERVISOR: begin
                         if (U_p && !SUM) begin
                             PTE_valid <= 0;
+                            //$display("ERR5");
                         end
                     end
                     `HYPERVISOR: begin end // Unimplemented
@@ -305,8 +343,9 @@ always @(posedge clock) begin
                     (fetch_do_load && !EXE_p))
                 begin
                     PTE_valid <= 0;
+                    //$display("ERR6");
                 end
-            end else if (trans_lvl != 0) begin
+            end else if (trans_lvl != 0 && VALID_p) begin
                 state_va <= St1_va;
                 if (trans_lvl == 2) begin
                     VPN_p <= va_addr[29:21];
@@ -315,29 +354,39 @@ always @(posedge clock) begin
                 end
                 trans_lvl <= trans_lvl - 1;
                 trans_a <= {PTE_read[53:10], {12{1'b0}}};
+                //$display("Translating addr 1");
             end else begin
                 PTE_valid <= 0;
-                $display("Invalid PTE 1 %h", PTE_read);
-                $finish();
-                // Raise Exception
+                //$display("Invalid PTE 1 %h", PTE_read);
+                state_va <= Error_st;
+                RaiseExe(state == Fetch ? 12 : 13);
             end
         end
         Finalize_va: begin
-            if(!PTE_valid) begin
-                $display("Invalid PTE 2");
-                $finish();
+            if(PTE_valid) begin
+                do_load_main <= do_load_va;
+                state_va <= Idle_va;
+                do_store_main <= mmu_do_store;
+                //$display("TRANSDONE");
+            end else begin
+                state_va <= Error_st;
+                RaiseExe(state == Fetch ? 12 : 13);
             end
 
             eff_addr_phy[11:0] <= va_addr[11:0];
-            // TODO: superpages
-            eff_addr_phy[55:12] <= PTE_read[53:10];
-            eff_addr_phy[63:56] <= 0;
-            state_va <= Idle_va;
 
+            // TODO: superpages
+            if (trans_lvl == 1) begin
+                eff_addr_phy[20:12] <= va_addr[20:12];
+                eff_addr_phy[55:21] <= PTE_read[53:19];
+            end else begin
+                eff_addr_phy[55:12] <= PTE_read[53:10];
+            end
+
+            eff_addr_phy[63:56] <= 0;
             main_data_size <= va_data_size;
-            do_load_main <= do_load_va;
-            do_store_main <= mmu_do_store;
-            //trans_done <= 1;
+
+            trans_done <= 1;
         end
     endcase
 
@@ -352,9 +401,9 @@ always @(posedge clock) begin
     end
     Decode: begin
         // Wait until data is retrived
-        fetch_data_size <= 0;
         if(load_done && state_va == Idle_va) begin
             fetch_do_load <= 0;
+            fetch_data_size <= 0;
             current_insn <= read_value[31 : 0];
             t1 <= registers[reg_source1];
             t2 <= registers[reg_source2];

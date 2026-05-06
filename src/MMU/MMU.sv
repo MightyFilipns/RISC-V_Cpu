@@ -1,4 +1,4 @@
-module MMU(clock, current_insn, rs1_v, rs2_v, do_load, do_store, eff_addr, read_value, DataSize, write_value, reset, load_done, out_val, done, write_to_rd, illegal_insn, clear_illegal);
+module MMU(clock, current_insn, rs1_v, rs2_v, do_load, do_store, eff_addr, read_value, DataSize, write_value, reset, load_done, out_val, done, write_to_rd, illegal_insn, clear_illegal, store_done);
 `include "Defines.v"
 input wire clock;
 input wire [31 : 0] current_insn;
@@ -17,6 +17,7 @@ input wire load_done;
 output reg write_to_rd;
 output reg illegal_insn;
 input wire clear_illegal;
+input wire store_done;
 import Atomic::*;
 
 
@@ -97,6 +98,9 @@ task WaitMem();
                 v1 <= is_wide ? `EXT_32(read_value) : read_value;
 
             end
+            default: begin
+                // TODO: triggers for some reason
+            end
         endcase
     end
 
@@ -118,7 +122,7 @@ task WaitMem();
     endcase
 
     // TODO: add store_done
-    if (do_store || FailedSC) begin
+    if ((do_store && store_done) || FailedSC) begin
         done <= 1;
         state <= Idle;
         FailedSC <= 0;

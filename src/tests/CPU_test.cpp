@@ -18,23 +18,26 @@ namespace fs = std::filesystem;
 #include "/usr/share/verilator/include/verilated.h"
 #include "/usr/share/verilator/include/verilated_funcs.h"
 #include "/usr/share/verilator/include/verilated_vcd_c.h"
-//#include "/home/Filip/.teroshdl/build/VRISC_V_Cpu.h"
-//#include "/home/Filip/.teroshdl/build/VRISC_V_Cpu___024root.h"
-#include "VRISC_V_Cpu.h"
-#include "VRISC_V_Cpu___024root.h"
+#include "/home/Filip/.config/Code-OSS/User/workspaceStorage/f1c450fb8d77d404d259361fc841af19/teros-technology.teroshdl/teroshdl/RISCV_CPU_20260417104026_5c9d4f16d3ee4b62/VRISC_V_Cpu.h"
+#include "/home/Filip/.config/Code-OSS/User/workspaceStorage/f1c450fb8d77d404d259361fc841af19/teros-technology.teroshdl/teroshdl/RISCV_CPU_20260417104026_5c9d4f16d3ee4b62/VRISC_V_Cpu___024root.h"
+//#include "VRISC_V_Cpu.h"
+//#include "VRISC_V_Cpu___024root.h"
 using namespace std;
 
 const int mem_size = 200000;
+const uint offset_mem = 0x80000000;
 void* cpu_memory = nullptr;
 
 constexpr bool Single_test = false;
-const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ui-p-srliw";
+const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ui-v-add";
 
 const char * test_dir = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/";
 // string test_prefix = "rv64um-p-";
-string test_prefix = "rv64ui-p-";
+string test_prefix = "rv64ui-v-";
 int RunTest(const char * str, bool do_trace);
 void RunAllTests();
+
+int last_addr = 0;
 
 int main(int argc, char **argv)
 {
@@ -101,21 +104,23 @@ int RunTest(const char * str, bool do_trace)
 	{
 		for (auto & section : reader.sections)
 		{
-			if (section->get_name() == ".text.init")
+			if (section->get_size() == 0)
+				continue;
+
+			//cout << "Loading section: " << section->get_name() << endl;
+			if (section->get_offset() + section->get_size() > mem_size)
 			{
-				// cout << "Section size: " << section->get_size() << endl;
-				memcpy(cpu_memory,section->get_data(), section->get_size());
+				cout << "Insufficient ram" << endl;
+				abort();
 			}
-			if (section->get_name() == ".text")
+
+			if (section->get_data() == nullptr)
 			{
-				// cout << "relative offset: " << (section->get_offset() - 4096) << endl;
-				memcpy(static_cast<uint8_t*>(cpu_memory)+(section->get_offset() - 4096),section->get_data(), section->get_size());
+				//cout << "No data to copy" << endl;
+				continue;
 			}
-			if (section->get_name() == ".data")
-			{
-				// cout << "relative offset: " << (section->get_offset() - 4096) << endl;
-				memcpy(static_cast<uint8_t*>(cpu_memory)+(section->get_offset() - 4096),section->get_data(), section->get_size());
-			}
+
+			memcpy(static_cast<uint8_t*>(cpu_memory) + section->get_offset(), section->get_data(), section->get_size());
 		}
 	}
 
@@ -129,10 +134,16 @@ int RunTest(const char * str, bool do_trace)
 		// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
 		tb->eval();
 		uint32_t addr = tb->eff_addr;
+		if (addr != 0)
+		{
+			addr -= offset_mem;
+		}
 
 		if (tb->load_done)
 			tb->load_done = false;
 
+		if (tb->store_done)
+			tb->store_done = false;
 
 		if (addr < 0 || addr >= mem_size)
 		{
@@ -148,9 +159,14 @@ int RunTest(const char * str, bool do_trace)
 					case 16: tb->read_value = *reinterpret_cast<uint16_t*>(static_cast<char*>(cpu_memory) + addr); break;
 					case 32: tb->read_value = *reinterpret_cast<uint32_t*>(static_cast<char*>(cpu_memory) + addr); break;
 					case 64: tb->read_value = *reinterpret_cast<uint64_t*>(static_cast<char*>(cpu_memory) + addr); break;
-					default: cout << endl << "Data Size: " << tb->DataSize << endl; m_trace->dump(cycle); m_trace->flush(); assert(0);
+					default: cout << endl << "Data Size: " << to_string(tb->DataSize) << endl; m_trace->dump(cycle); m_trace->flush(); assert(0);
 				}
 				tb->load_done = true;
+				if(addr > 0x5000 && last_addr != addr && false)
+				{
+					cout << "ACCESSED LOAD " << std::hex << addr << endl;
+					last_addr = addr;
+				}
 			}
 			if (tb->do_store)
 			{
@@ -161,6 +177,12 @@ int RunTest(const char * str, bool do_trace)
 					case 32: *reinterpret_cast<uint32_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
 					case 64: *reinterpret_cast<uint64_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
 					default: cout << endl << "Data Size: " << tb->DataSize << endl; m_trace->dump(cycle); m_trace->flush(); assert(0);
+				}
+				tb->store_done = true;
+				if(addr > 0x5000 && last_addr != addr && false)
+				{
+					cout << "ACCESSED STORE " << std::hex << addr << " " << tb->write_value << endl;
+					last_addr = addr;
 				}
 			}
 		}
@@ -173,7 +195,7 @@ int RunTest(const char * str, bool do_trace)
 
 		cycle++;
 		tb->clock = tb->clock == 0 ? 1 : 0;
-		if (tb->rootp->RISC_V_Cpu__DOT__PC == 0x4C)
+		if (tb->rootp->RISC_V_Cpu__DOT__PC == 0x22c4/*0x4C*/ || tb->rootp->RISC_V_Cpu__DOT__PC == 0xFFFFFFFFFFE03284)
 		{
 			// cout << "Reached end" << endl;
 			break;
