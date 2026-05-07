@@ -68,7 +68,7 @@ always @(posedge clock) begin
 end
 
 function void HandleJALR();
-    new_PC <= (reg1 + i_imm) & ~1;
+    new_PC <= {{reg1 + i_imm}[63:1], 1'b0};
     new_Rd <= Pc_next;
     done <= 1;
 endfunction

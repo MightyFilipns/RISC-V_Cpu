@@ -38,17 +38,25 @@ assign MXR = MSTATUS[19];
 `define DEF_CSR_SHADOW(name, ID) localparam name``_ID = ID;
 `define RET_CSR(name) name``_ID: return name;
 
+`define RET_CSR_SHADOW(name, name2) name``_ID: return name2;
+
 // SSTATUS_ID: WriteToSSTATUS(inp);
 
 `define WRT_CSR(name) name``_ID: WriteTo``name``(inp);
 
 // TODO: add mem mapped CSR mtime and mtimecmp
 
+reg [63:0] mtime;
+reg [63:0] mtimecmp;
+
+
 // U mode CSRS
 `DEF_CSR(FCSR, 'h003)
-localparam CYCLE_ID = 'hC00;
 localparam FRM_ID = 'hC02;
 localparam FFLAGS_ID = 'hC01;
+`DEF_CSR_SHADOW(TIME, 'hC01)
+`DEF_CSR_SHADOW(CYCLE, 'hC00)
+`DEF_CSR_SHADOW(INSTRET, 'hC02)
 
 // M mode CSRs
 `DEF_CSR(MISA, 'h301)
@@ -85,6 +93,14 @@ localparam FFLAGS_ID = 'hC01;
 `DEF_CSR(SENVCFG, 'h10A)
 `DEF_CSR(SATP, 'h180)
 
+`define SIE 1
+`define SPIE 5
+`define SPP 8
+
+`define MPV 39
+`define MIE 3
+`define MPIE 7
+`define MPP 12:11
 
 wire[3:0] VIRTUAL_MODE = SATP[63:60]; 
 
@@ -112,8 +128,18 @@ csr_decode_state state = Idle;
 
 reg inited = 0;
 
+`define MTIP 7 // machine timer interrupt
+`define STIP 5 // supervisor timer interrupt
+
 always @(posedge clock) begin
     MCYCLE <= MCYCLE + 1;
+    mtime <= mtime + 1;
+    if (mtimecmp > mtime) begin
+        MIP[`MTIP] <= 1;
+    end
+    if (MIP[`MTIP] && MSTATUS[`MTIP]) begin
+        // do interrupt
+    end
     if(done)
         done <= 0;
     if(insn_retired)
@@ -189,22 +215,31 @@ task static HandleSYSTEM_SPECIAL();
     `SRET: HandleSRET();
     `ECALL: HandleECALL();
     //12'b0001001?????: begin end // SFENCE.VMA
-    default: begin $display("Unhaandled SYSTEM f12: %h", f12); end
+    default: begin $display("Unhandled SYSTEM f12: %h", f12); end
     endcase
 
     state <= Idle;
-    done <= 1; // TODO: dont set when and exception was thrown
+    done <= 1; // TODO: dont set when an exception was thrown
 endtask
 
 task automatic DoException(input [5:0] code);
     // TODO: handle vectored mode
+    // TODO: write mtval/stval
     if(MEDELEG[code]) begin
         WriteToSCAUSE({{58{1'b0}}, code});
         new_pc <= STVEC;
+        SEPC <= current_pc;
+        MSTATUS[`MIE] <= 0;
+        MSTATUS[`MPIE] <= MSTATUS[`MIE];
+        MSTATUS[`MPP] <= current_privilege;
         current_privilege <= `SUPERVISOR;
     end else begin
         WriteToMCAUSE({{58{1'b0}}, code});
         new_pc <= MTVEC;
+        MEPC <= current_pc;
+        MSTATUS[`SIE] <= 0;
+        MSTATUS[`SPIE] <= MSTATUS[`SIE];
+        MSTATUS[`SPP] <= current_privilege[0];
         current_privilege <= `MACHINE;
     end
 
@@ -215,10 +250,6 @@ endtask
 task automatic HandleECALL();
     DoException({4'b0000, current_privilege} | 6'b001000);
 endtask 
-
-`define SIE 1
-`define SPIE 5
-`define SPP 8
 
 task automatic HandleSRET();
     current_privilege <= {1'b0,  MSTATUS[`SPP]};
@@ -231,15 +262,11 @@ task automatic HandleSRET();
     use_new_pc <= 1;
 endtask
 
-`define MPV 39
-`define MIE 3
-`define MPIE 7
-
 task automatic HandleMRET();
     current_privilege <=  MSTATUS[12:11];
 
     MSTATUS[`MPV] <= 0;
-    MSTATUS[12:11] <= 0;
+    MSTATUS[`MPP] <= 0;
     MSTATUS[`MIE] <= MSTATUS[`MPIE];
     MSTATUS[`MPIE] <= 1;
 
@@ -477,6 +504,10 @@ if(can_read) begin
     `RET_CSR(MEDELEG)
 
 
+    `RET_CSR_SHADOW(TIME, mtime)
+    `RET_CSR_SHADOW(CYCLE, MCYCLE)
+    `RET_CSR_SHADOW(INSTRET, MINSTRET)
+
     FFLAGS_ID: return {{59{1'b0}} ,FCSR[4:0]};
     FRM_ID: return {{57{1'b0}}, FCSR[7:5], {4{1'b0}}};
 
@@ -498,6 +529,9 @@ task static SetupCSRs();
     MISA[12] <= 1; // M
     MISA[18] <= 1; // Supervisor
     // MISA[2] <= 1; // C
+
+    mtime <= 0;
+    mtimecmp <= 64'hFFFF_FFFF_FFFF_FFFF;
 
     MIMPID <= 0;
     MSTATUS <= 0;

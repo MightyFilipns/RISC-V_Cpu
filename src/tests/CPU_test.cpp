@@ -100,6 +100,8 @@ int RunTest(const char * str, bool do_trace)
 
 	ELFIO::elfio reader;
 
+	int to_host_addr = 0;
+
 	if (reader.load(str))
 	{
 		for (auto & section : reader.sections)
@@ -118,6 +120,11 @@ int RunTest(const char * str, bool do_trace)
 			{
 				//cout << "No data to copy" << endl;
 				continue;
+			}
+
+			if(strcmp(section->get_name().c_str(),".tohost") == 0)
+			{
+				to_host_addr = section->get_offset();
 			}
 
 			memcpy(static_cast<uint8_t*>(cpu_memory) + section->get_offset(), section->get_data(), section->get_size());
@@ -195,7 +202,7 @@ int RunTest(const char * str, bool do_trace)
 
 		cycle++;
 		tb->clock = tb->clock == 0 ? 1 : 0;
-		if (tb->rootp->RISC_V_Cpu__DOT__PC == 0x22c4/*0x4C*/ || tb->rootp->RISC_V_Cpu__DOT__PC == 0xFFFFFFFFFFE03284)
+		if (addr == to_host_addr || addr == to_host_addr + 0x40)
 		{
 			// cout << "Reached end" << endl;
 			break;
