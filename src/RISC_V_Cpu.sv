@@ -107,6 +107,9 @@ assign DataSize = trans_active ? main_data_size : va_data_size;
 reg raise_exe;
 reg [5:0] exe_code;
 
+wire interrupt_pending;
+reg exe_interrupt;
+
 `ifndef SYNTHESIS
 initial registers[2] = 2500;  // Stack pointer
 initial registers[1] = 1500;  // Return pointer
@@ -197,7 +200,9 @@ CSR_Handler CSR_hndl(
     .SUM(SUM),
     .MXR(MXR),
     .raise_exe(raise_exe),
-    .exe_code(exe_code)
+    .exe_code(exe_code),
+    .interrupt_pending(interrupt_pending),
+    .exe_interrupt(exe_interrupt)
 );
 
 typedef enum bit[3:0]
@@ -396,11 +401,21 @@ always @(posedge clock) begin
         clear_illegal <= 0;
         fetch_do_load <= 1;
         fetch_data_size <= 32;
-        fetch_eff_addr <= PC;
-        state <= Decode;
+
+        if (exe_interrupt) begin
+            fetch_eff_addr <= new_pc_mret;
+            PC <= new_pc_mret;
+        end else
+            fetch_eff_addr <= PC;
+
+            // Hack for interrupt to go to proper PC
+        if (!(clear_illegal & exe_interrupt)) begin
+            state <= Decode;
+        end
     end
     Decode: begin
         // Wait until data is retrived
+        exe_interrupt <= 0;
         if(load_done && state_va == Idle_va) begin
             fetch_do_load <= 0;
             fetch_data_size <= 0;
@@ -461,6 +476,10 @@ always @(posedge clock) begin
         else
             PC <= PC + 4;
         state <= Fetch;
+
+        if (interrupt_pending) begin
+            exe_interrupt <= 1;
+        end
     end
     endcase
 end

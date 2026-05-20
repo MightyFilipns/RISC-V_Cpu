@@ -1,4 +1,4 @@
-module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR, raise_exe, exe_code);
+module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR, raise_exe, exe_code, interrupt_pending, exe_interrupt);
 `include "Defines.v"
 input wire clock;
 input wire [63:0] val1;
@@ -23,6 +23,9 @@ output wire MXR;
 input wire raise_exe;
 input wire [5:0] exe_code;
 
+output reg interrupt_pending;
+input wire exe_interrupt;
+
 reg[63:0] val1_local = 0;
 reg[2:0] f3 = 0; //current_insn[14:12];
 reg[63:0] uimm = 0;//{{58{1'b0}}, current_insn[20:15]};
@@ -46,8 +49,10 @@ assign MXR = MSTATUS[19];
 
 // TODO: add mem mapped CSR mtime and mtimecmp
 
-reg [63:0] mtime;
-reg [63:0] mtimecmp;
+reg [63:0] MTIME;
+reg [63:0] MTIMECMP;
+`DEF_CSR_SHADOW(MTIME, 'hFC1)
+`DEF_CSR_SHADOW(MTIMECMP, 'h7C1)
 
 
 // U mode CSRS
@@ -128,17 +133,34 @@ csr_decode_state state = Idle;
 
 reg inited = 0;
 
+reg [5:0] interrupt_code;
+
 `define MTIP 7 // machine timer interrupt
 `define STIP 5 // supervisor timer interrupt
 
+`define MTIE 7
+`define STIE 5
+
 always @(posedge clock) begin
     MCYCLE <= MCYCLE + 1;
-    mtime <= mtime + 1;
-    if (mtimecmp > mtime) begin
+    MTIME <= MTIME + 1;
+    if (MTIME > MTIMECMP) begin
+        // $display("Timer Interrupt");
         MIP[`MTIP] <= 1;
     end
-    if (MIP[`MTIP] && MSTATUS[`MTIP]) begin
-        // do interrupt
+    if (MIP[`MTIP] && MSTATUS[`MIE] && MIE[`MTIE]) begin
+        interrupt_pending <= 1;
+        interrupt_code <= 7;
+        $display("Raising Interrupt");
+    end
+    // TODO: check interrupt priority
+    if (MIP[`STIP] && MSTATUS[`SIE] && MIE[`STIE]) begin
+        interrupt_pending <= 1;
+        interrupt_code <= 5;
+    end
+    if (exe_interrupt & interrupt_pending) begin
+        DoException(1, interrupt_code);
+        interrupt_pending <= 0;
     end
     if(done)
         done <= 0;
@@ -154,7 +176,7 @@ always @(posedge clock) begin
     if(reset) 
         state <= Reset;
     if (raise_exe)
-        DoException(exe_code);
+        DoException(0, exe_code);
 
     case(state)
         Idle: begin end
@@ -222,24 +244,25 @@ task static HandleSYSTEM_SPECIAL();
     done <= 1; // TODO: dont set when an exception was thrown
 endtask
 
-task automatic DoException(input [5:0] code);
+task automatic DoException(input interrupt, input [5:0] code);
     // TODO: handle vectored mode
     // TODO: write mtval/stval
-    if(MEDELEG[code]) begin
-        WriteToSCAUSE({{58{1'b0}}, code});
+    logic [63:0] cause = {{interrupt, {57{1'b0}}, code}};
+    if(interrupt ? MIDELEG[code] : MEDELEG[code]) begin
+        WriteToSCAUSE(cause);
         new_pc <= STVEC;
         SEPC <= current_pc;
-        MSTATUS[`MIE] <= 0;
-        MSTATUS[`MPIE] <= MSTATUS[`MIE];
-        MSTATUS[`MPP] <= current_privilege;
-        current_privilege <= `SUPERVISOR;
-    end else begin
-        WriteToMCAUSE({{58{1'b0}}, code});
-        new_pc <= MTVEC;
-        MEPC <= current_pc;
         MSTATUS[`SIE] <= 0;
         MSTATUS[`SPIE] <= MSTATUS[`SIE];
         MSTATUS[`SPP] <= current_privilege[0];
+        current_privilege <= `SUPERVISOR;
+    end else begin
+        WriteToMCAUSE(cause);
+        new_pc <= MTVEC;
+        MEPC <= current_pc;
+        MSTATUS[`MIE] <= 0;
+        MSTATUS[`MPIE] <= MSTATUS[`MIE];
+        MSTATUS[`MPP] <= current_privilege;
         current_privilege <= `MACHINE;
     end
 
@@ -248,7 +271,7 @@ endtask
 
 
 task automatic HandleECALL();
-    DoException({4'b0000, current_privilege} | 6'b001000);
+    DoException(0, {4'b0000, current_privilege} | 6'b001000);
 endtask 
 
 task automatic HandleSRET();
@@ -263,7 +286,7 @@ task automatic HandleSRET();
 endtask
 
 task automatic HandleMRET();
-    current_privilege <=  MSTATUS[12:11];
+    current_privilege <= MSTATUS[`MPP];
 
     MSTATUS[`MPV] <= 0;
     MSTATUS[`MPP] <= 0;
@@ -346,6 +369,8 @@ task static WriteCSR(input [63:0] inp);
         `WRT_CSR(SENVCFG)
         `WRT_CSR(SATP)
         `WRT_CSR(MEDELEG)
+        MTIMECMP_ID: begin MTIMECMP <= inp; MIP[`MTIP] <= 0; end
+
         // TODO: MENVCFG for U mode
         default: begin end //$display("Unhandled CSR index: %x", CSRi);
         endcase
@@ -504,9 +529,13 @@ if(can_read) begin
     `RET_CSR(MEDELEG)
 
 
-    `RET_CSR_SHADOW(TIME, mtime)
+    `RET_CSR_SHADOW(TIME, MTIME)
     `RET_CSR_SHADOW(CYCLE, MCYCLE)
     `RET_CSR_SHADOW(INSTRET, MINSTRET)
+
+    // Temp
+    `RET_CSR(MTIME)
+    `RET_CSR(MTIMECMP)
 
     FFLAGS_ID: return {{59{1'b0}} ,FCSR[4:0]};
     FRM_ID: return {{57{1'b0}}, FCSR[7:5], {4{1'b0}}};
@@ -530,8 +559,8 @@ task static SetupCSRs();
     MISA[18] <= 1; // Supervisor
     // MISA[2] <= 1; // C
 
-    mtime <= 0;
-    mtimecmp <= 64'hFFFF_FFFF_FFFF_FFFF;
+    MTIME <= 0;
+    MTIMECMP <= 64'hFFFF_FFFF_FFFF_FFFF;
 
     MIMPID <= 0;
     MSTATUS <= 0;
