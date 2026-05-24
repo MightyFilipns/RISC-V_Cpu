@@ -1,16 +1,16 @@
-module RISC_V_Cpu(clock, do_load, do_store, DataSize, eff_addr, write_value, load_done, read_value, store_done);
+module RISC_V_Cpu(clock, do_load_o, do_store_o, DataSize, eff_addr, write_value, load_done_in, read_value_o, store_done_in);
 `include "Defines.v"
 input wire clock;
 
 // Memory ports
-output wire do_store;
+output wire do_store_o;
 output reg [`REGLEN : 0] write_value;
-input wire load_done;
-input wire [`REGLEN : 0] read_value;
+input wire load_done_in;
+input wire [`REGLEN : 0] read_value_o;
 output wire [`REGLEN : 0] eff_addr;
-output wire do_load;
+output wire do_load_o;
 output wire [7:0] DataSize;
-input wire store_done;
+input wire store_done_in;
 
 // CPU registers
 reg [`REGLEN : 0] registers[32];
@@ -96,8 +96,8 @@ wire MXR;
 reg trans_done;
 reg [7:0] main_data_size;
 
-assign do_load = trans_active ? do_load_main  : do_load_va;
-assign do_store = trans_active ? do_store_main : mmu_do_store;
+wire do_load = trans_active ? do_load_main  : do_load_va;
+wire do_store = trans_active ? do_store_main : mmu_do_store;
 assign eff_addr = trans_active ? eff_addr_phy : va_addr;
 
 wire [7:0] va_data_size = fetch_data_size | mmu_data_size;
@@ -129,6 +129,37 @@ typedef enum bit[3:0]
 } cpu_state_e;
 
 cpu_state_e state = Fetch;
+
+wire [63:0] mtime;
+wire [63:0] mtimecmp;
+
+wire [63:0] read_value;
+
+wire [63:0] mtimecmp_new_val;
+wire write_mtimecmp;
+
+reg load_done;
+reg store_done;
+
+IOMMU iommu(
+    .clock(clock),
+    .do_load_in(do_load),
+    .do_store_in(do_store),
+    .phy_addr_in(eff_addr),
+    .write_value_in(write_value),
+    .read_value_mem(read_value_o),
+    .out_val(read_value),
+    .do_load_out(do_load_o),
+    .do_store_out(do_store_o),
+    .MTIME(mtime),
+    .MTIMECMP(mtimecmp),
+    .mtimecmp_new_val(mtimecmp_new_val),
+    .write_mtimecmp(write_mtimecmp),
+    .load_done(load_done_in),
+    .load_done_out(load_done),
+    .store_done(store_done_in),
+    .store_done_out(store_done)
+);
 
 MMU mmu(
     .clock(clock),
@@ -202,7 +233,11 @@ CSR_Handler CSR_hndl(
     .raise_exe(raise_exe),
     .exe_code(exe_code),
     .interrupt_pending(interrupt_pending),
-    .exe_interrupt(exe_interrupt)
+    .exe_interrupt(exe_interrupt),
+    .mtime_o(mtime),
+    .mtimecmp_o(mtimecmp),
+    .mtimecmp_new_val(mtimecmp_new_val),
+    .write_mtimecmp(write_mtimecmp)
 );
 
 typedef enum bit[3:0]

@@ -1,4 +1,5 @@
-module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR, raise_exe, exe_code, interrupt_pending, exe_interrupt);
+module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR, raise_exe, exe_code, interrupt_pending, exe_interrupt,
+mtime_o, mtimecmp_o, mtimecmp_new_val, write_mtimecmp);
 `include "Defines.v"
 input wire clock;
 input wire [63:0] val1;
@@ -25,6 +26,15 @@ input wire [5:0] exe_code;
 
 output reg interrupt_pending;
 input wire exe_interrupt;
+
+output wire [63:0] mtime_o;
+output wire [63:0] mtimecmp_o;
+
+input wire [63:0] mtimecmp_new_val;
+input wire write_mtimecmp;
+
+assign mtime_o = MTIME;
+assign mtimecmp_o = MTIMECMP;
 
 reg[63:0] val1_local = 0;
 reg[2:0] f3 = 0; //current_insn[14:12];
@@ -144,6 +154,11 @@ reg [5:0] interrupt_code;
 always @(posedge clock) begin
     MCYCLE <= MCYCLE + 1;
     MTIME <= MTIME + 1;
+    if (write_mtimecmp) begin
+        MTIMECMP <= mtimecmp_new_val;
+        MIP[`MTIP] <= 0;
+    end
+
     if (MTIME > MTIMECMP) begin
         // $display("Timer Interrupt");
         MIP[`MTIP] <= 1;
@@ -435,19 +450,18 @@ task static WriteToSTVEC(input [63:0] inp);
 endtask
 
 task static WriteMIE(input [63:0] inp);
-    // MIE[1] <= inp[1]; S - ext
+    MIE[1] <= inp[1]; //S - ext
     //MIE[3] <= inp[3]; enable when multicore
-    // MIE[5] <= inp[5]; S - ext
-    // MIE[9] <= inp[9]; S - ext
-    // MIE[13] <= inp[13];
+    MIE[5] <= inp[5]; //S - ext
+    MIE[7] <= inp[7];
+    MIE[9] <= inp[9]; //S - ext
+    MIE[11] <= inp[11];
 endtask
 
 task static WriteMIP(input [63:0] inp);
-    // MIE[1] <= inp[1]; S - ext
-    //MIE[3] <= inp[3]; enable when multicore
-    // MIE[5] <= inp[5]; S - ext
-    // MIE[9] <= inp[9]; S - ext
-    // MIE[13] <= inp[13];
+    MIP[1] <= inp[1]; //S - ext
+    MIP[5] <= inp[5]; //S - ext
+    MIP[9] <= inp[9]; //S - ext
 endtask
 
 

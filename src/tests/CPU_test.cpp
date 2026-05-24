@@ -28,8 +28,8 @@ const int mem_size = 200000;
 const uint offset_mem = 0x80000000;
 void* cpu_memory = nullptr;
 
-constexpr bool Single_test = false;
-const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ui-v-add";
+constexpr bool Single_test = true;
+const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ui-pt-add";
 
 const char * test_dir = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/";
 // string test_prefix = "rv64um-p-";
@@ -146,36 +146,37 @@ int RunTest(const char * str, bool do_trace)
 			addr -= offset_mem;
 		}
 
-		if (tb->load_done)
-			tb->load_done = false;
+		if (tb->load_done_in)
+			tb->load_done_in = false;
 
-		if (tb->store_done)
-			tb->store_done = false;
+		if (tb->store_done_in)
+			tb->store_done_in = false;
 
 		if (addr < 0 || addr >= mem_size)
 		{
-			cout << "Address out of bounds: " << addr << endl;
+			// cout << "Address out of bounds: " << addr << endl;
 		}
 		else
 		{
-			if(tb->do_load)
+			if(tb->do_load_o)
 			{
 				switch(tb->DataSize)
 				{
-					case 8: tb->read_value = static_cast<uint8_t*>(cpu_memory)[addr]; break;
-					case 16: tb->read_value = *reinterpret_cast<uint16_t*>(static_cast<char*>(cpu_memory) + addr); break;
-					case 32: tb->read_value = *reinterpret_cast<uint32_t*>(static_cast<char*>(cpu_memory) + addr); break;
-					case 64: tb->read_value = *reinterpret_cast<uint64_t*>(static_cast<char*>(cpu_memory) + addr); break;
-					default: cout << endl << "Data Size: " << to_string(tb->DataSize) << endl; m_trace->dump(cycle); m_trace->flush(); assert(0);
+					case 8: tb->read_value_o = static_cast<uint8_t*>(cpu_memory)[addr]; break;
+					case 16: tb->read_value_o = *reinterpret_cast<uint16_t*>(static_cast<char*>(cpu_memory) + addr); break;
+					case 32: tb->read_value_o = *reinterpret_cast<uint32_t*>(static_cast<char*>(cpu_memory) + addr); break;
+					case 64: tb->read_value_o = *reinterpret_cast<uint64_t*>(static_cast<char*>(cpu_memory) + addr); break;
+					case 0: break;
+					// default: cout << endl << "Data Size: " << to_string(tb->DataSize) << endl; m_trace->dump(cycle); m_trace->flush(); assert(0);
 				}
-				tb->load_done = true;
+				tb->load_done_in = true;
 				if(addr > 0x5000 && last_addr != addr && false)
 				{
 					cout << "ACCESSED LOAD " << std::hex << addr << endl;
 					last_addr = addr;
 				}
 			}
-			if (tb->do_store)
+			if (tb->do_store_o)
 			{
 				switch(tb->DataSize)
 				{
@@ -183,9 +184,10 @@ int RunTest(const char * str, bool do_trace)
 					case 16: *reinterpret_cast<uint16_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
 					case 32: *reinterpret_cast<uint32_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
 					case 64: *reinterpret_cast<uint64_t*>(static_cast<char*>(cpu_memory) + addr) = tb->write_value; break;
-					default: cout << endl << "Data Size: " << tb->DataSize << endl; m_trace->dump(cycle); m_trace->flush(); assert(0);
+					case 0: break;
+					// default: cout << endl << "Data Size: " << tb->DataSize << endl; m_trace->dump(cycle); m_trace->flush(); assert(0);
 				}
-				tb->store_done = true;
+				tb->store_done_in = true;
 				if(addr > 0x5000 && last_addr != addr && false)
 				{
 					cout << "ACCESSED STORE " << std::hex << addr << " " << tb->write_value << endl;
@@ -205,11 +207,6 @@ int RunTest(const char * str, bool do_trace)
 		if (addr == to_host_addr || addr == to_host_addr + 0x40)
 		{
 			// cout << "Reached end" << endl;
-			break;
-		}
-		if ((addr < 0 || addr >= mem_size))
-		{
-			max_cycle = true;
 			break;
 		}
         if(cycle == 150000)
