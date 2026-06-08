@@ -1,4 +1,4 @@
-module RISC_V_Cpu(clock, do_load_o, do_store_o, DataSize, eff_addr, write_value, load_done_in, read_value_o, store_done_in);
+module RISC_V_Cpu(clock, do_load_o, do_store_o, DataSize, eff_addr, write_value, load_done_in, read_value_o, store_done_in, RX, TX, enable);
 `include "Defines.v"
 input wire clock;
 
@@ -11,10 +11,13 @@ output wire [`REGLEN : 0] eff_addr;
 output wire do_load_o;
 output wire [7:0] DataSize;
 input wire store_done_in;
+input wire RX;
+output wire TX;
+input wire enable;
 
 // CPU registers
 reg [`REGLEN : 0] registers[32];
-reg [`REGLEN : 0] PC;
+reg [`REGLEN : 0] PC = 63'h1000;
 reg [31:0] current_insn;
 wire [1:0] current_mode;
 // U - 0
@@ -89,6 +92,7 @@ wire do_load_va = mmu_do_load | fetch_do_load;
 wire [63:0] va_addr = fetch_do_load ? fetch_eff_addr : mmu_eff_addr;
 
 wire trans_active = !IS_BARE && current_mode != 3;
+//reg trans_active = 0;
 
 wire SUM;
 wire MXR;
@@ -158,7 +162,10 @@ IOMMU iommu(
     .load_done(load_done_in),
     .load_done_out(load_done),
     .store_done(store_done_in),
-    .store_done_out(store_done)
+    .store_done_out(store_done),
+    .RX(RX),
+    .TX(TX),
+    .reset(enable)
 );
 
 MMU mmu(
@@ -237,7 +244,8 @@ CSR_Handler CSR_hndl(
     .mtime_o(mtime),
     .mtimecmp_o(mtimecmp),
     .mtimecmp_new_val(mtimecmp_new_val),
-    .write_mtimecmp(write_mtimecmp)
+    .write_mtimecmp(write_mtimecmp),
+    .reset_mod(cpu_enable)
 );
 
 typedef enum bit[3:0]
@@ -444,7 +452,7 @@ always @(posedge clock) begin
             fetch_eff_addr <= PC;
 
             // Hack for interrupt to go to proper PC
-        if (!(clear_illegal & exe_interrupt)) begin
+        if ((!(clear_illegal & exe_interrupt)) & enable) begin
             state <= Decode;
         end
     end

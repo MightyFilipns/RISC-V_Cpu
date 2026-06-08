@@ -1,5 +1,5 @@
 module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR, raise_exe, exe_code, interrupt_pending, exe_interrupt,
-mtime_o, mtimecmp_o, mtimecmp_new_val, write_mtimecmp);
+mtime_o, mtimecmp_o, mtimecmp_new_val, write_mtimecmp, reset_mod);
 `include "Defines.v"
 input wire clock;
 input wire [63:0] val1;
@@ -32,6 +32,7 @@ output wire [63:0] mtimecmp_o;
 
 input wire [63:0] mtimecmp_new_val;
 input wire write_mtimecmp;
+input wire reset_mod;
 
 assign mtime_o = MTIME;
 assign mtimecmp_o = MTIMECMP;
@@ -141,8 +142,6 @@ typedef enum bit[3:0]
 
 csr_decode_state state = Idle;
 
-reg inited = 0;
-
 reg [5:0] interrupt_code;
 
 `define MTIP 7 // machine timer interrupt
@@ -214,9 +213,8 @@ always @(posedge clock) begin
         ECALL_Handle: HandleSYSTEM_SPECIAL();
         default: begin end
     endcase
-    if(!inited) begin
+    if(!reset_mod) begin
         SetupCSRs();
-        inited <= 1;
     end
 end
 

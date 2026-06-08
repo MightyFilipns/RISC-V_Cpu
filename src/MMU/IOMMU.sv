@@ -22,12 +22,15 @@ output reg store_done_out,
 input wire [63:0] MTIME,
 input wire [63:0] MTIMECMP,
 output reg [63:0] mtimecmp_new_val,
-output reg write_mtimecmp
+output reg write_mtimecmp,
+
+input wire RX,
+output wire TX,
+
+input wire reset
 );
 
 reg [7:0] UART_regs [8];
-
-reg inited = 0;
 
 reg [7:0] RBR = 0;
 reg [7:0] THR = 0;
@@ -48,10 +51,54 @@ reg [3:0] IIR = 0;
 
 wire DLAB = UART_regs[`LCR][7];
 
+reg do_send = 0;
+wire recv_data_ready;
+wire can_send;
+
+UART uart
+(
+    .clock(clock),
+    .rx(RX),
+    .tx(TX),
+    .reset(reset),
+    .to_send(THR),
+    .input_valid(do_send),
+    .recieve(RBR),
+    .recv_data_ready(recv_data_ready),
+    .can_send(can_send)
+);
+
+reg old_can_send = 0;
+reg old_recv = 0;
+
+/*
+reg do_load_in = 0;
+reg do_store_in = 0;
+reg [63:0] phy_addr_in;
+*/
 always_ff @(posedge clock) begin
 
-    if (!inited) begin
-        inited <= 1;
+    if (do_send) begin
+        do_send <= 0;
+    end
+
+    if (old_can_send != can_send) begin
+        if (can_send & IER[1]) begin
+            IIR <= 4'b0010;
+            // do interrupt
+        end
+        old_can_send <= can_send;
+    end
+
+    if (old_recv != recv_data_ready) begin
+        if (recv_data_ready & IER[0]) begin
+            IIR <= 4'b0100;
+            // do interrupt
+        end
+        old_recv <= recv_data_ready;
+    end
+
+    if (!reset) begin
         UART_regs[`LCR] <= 8'b00000011;
         UART_regs[`MCR] <= 0;
         UART_regs[`LSR] <= 0;
@@ -64,6 +111,10 @@ always_ff @(posedge clock) begin
     write_mtimecmp  <= 0;
     load_done_out <= load_done;
     store_done_out <= store_done;
+
+    //do_load_in <= do_load_inter;
+    //do_store_in <= do_store_inter;
+    //phy_addr_in <= phy_addr_inter;
 
     if (load_done) begin
         do_load_out <= 0;
@@ -98,31 +149,48 @@ always_ff @(posedge clock) begin
                     0: begin
                         if (do_load_in) begin
                             // Update LSR
+                            UART_regs[`LSR][1:0] <= 0;
+                            IIR <= 1;
 
-                            out_val[7:0] <= RBR;
+                            out_val[7:0] <= DLAB ? DLL : RBR;
                             out_val[63:8] <= 0;
                             load_done_out <= 1;
                         end
                         if (do_store_in) begin
                             // Schedule for sending
 
-                            THR[7:0] <= write_value_in[7:0];
+                            if (DLAB) begin
+                                DLL[7:0] <= write_value_in[7:0];
+                            end else begin
+                                IIR <= 1;
+                                THR[7:0] <= write_value_in[7:0];
+                                do_send <= 1;
+                            end
                             store_done_out <= 1;
                         end
                     end
                     1: begin
                         if (do_load_in) begin
-                            out_val[3:0] <= IER;
-                            out_val[63:5] <= 0;
+                            if (DLAB) begin
+                                out_val[7:0] <= DLM;
+                            end else begin
+                                out_val[3:0] <= IER;
+                            end
+                            out_val[63:4] <= 0;
                             load_done_out <= 1;
                         end
                         if (do_store_in) begin
-                            IER <= write_value_in[3:0];
+                            if (DLAB) begin
+                                DLM <= write_value_in[7:0];
+                            end else begin
+                                IER <= write_value_in[3:0];
+                            end
                             store_done_out <= 1;
                         end
                     end
                     2: begin
                         if (do_load_in) begin
+                            IIR <= 1;
                             out_val[3:0] <= IIR;
                             out_val[63:4] <= 0;
                             load_done_out <= 1;
@@ -154,6 +222,7 @@ always_ff @(posedge clock) begin
                     end
                     `LSR: begin
                         if (do_load_in) begin
+                            IIR <= 1;
                             out_val[6:0] <= UART_regs[`LSR][6:0];
                             out_val[63:7] <= 0;
                             load_done_out <= 1;
