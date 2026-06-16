@@ -1,0 +1,330 @@
+parameter DM_BITS          =       2; // Set this parameter to control how many Data Mask bits are used
+parameter ADDR_BITS        =      14; // MAX Address Bits
+parameter ROW_BITS         =      13; // Set this parameter to control how many Address bits are used
+parameter COL_BITS         =      10; // Set this parameter to control how many Column bits are used
+parameter DQ_BITS          =      16; // Set this parameter to control how many Data bits are used       **Same as part bit width**
+parameter DQS_BITS         =       2; // Set this parameter to control how many Dqs bits are used
+parameter BA_BITS          =       3;
+
+module CPU_top(
+    input wire clock,
+
+    output wire  ck,
+    output wire  ck_n,
+    output wire  cke,
+    output wire  rst_n,
+
+    output wire  cs_n,
+    output wire  ras_n,
+    output wire  cas_n,
+    output wire  we_n,
+
+    inout   [DM_BITS-1:0]   dm_tdqs,
+    output wire  [BA_BITS-1:0]   ba,
+    output wire  [ADDR_BITS-1:0] addr,
+    inout   [DQ_BITS-1:0]   dq,
+
+    inout   [DQS_BITS-1:0]  dqs,
+    inout   [DQS_BITS-1:0]  dqs_n,
+    output wire  odt,
+    input wire RX,
+    output wire TX,
+
+    output wire ledout,
+    output reg ledout2,
+    input wire cpu_enable,
+    input wire uart_enable,
+
+    input wire debug_btn,
+
+    output wire tx_out,
+    output wire recv_dbg,
+    output wire recv_dbg2
+);
+
+// 320 MHz
+wire chip_clock;
+// 50 MHZ
+wire main_clock;
+// 80 MHz
+wire controller_clock;
+
+wire do_store;
+wire [`REGLEN : 0] write_value;
+reg load_done = 0;
+reg store_done = 0;
+reg [`REGLEN : 0] read_value = 0;
+wire [`REGLEN : 0] eff_addr;
+wire do_load;
+wire [7:0] DataSize;
+
+assign tx_out = RX;
+assign recv_dbg = recv_change;
+assign recv_dbg2 = recv_was_high;
+/*
+RISC_V_Cpu cpu(
+    .clock(controller_clock),
+    .do_store_o(do_store),
+    .write_value(write_value),
+    .load_done_in(load_done),
+    .read_value_o(read_value),
+    .eff_addr(eff_addr),
+    .do_load_o(do_load),
+    .DataSize(DataSize),
+    .store_done_in(store_done),
+    .RX(RX),
+    .TX(TX),
+    .enable(cpu_enable_deb)
+);
+*/
+UART_read uart_data(
+    .clock(controller_clock),
+    .rx(RX),
+    .reset(cntrl_reset),
+    .recieve(recv_data),
+    .recv_data_ready(recv_data_ready),
+
+    .recv_was_high(recv_was_high)
+);
+
+wire recv_was_high;
+
+wire [7:0] recv_data;
+wire recv_data_ready;
+
+wire pll_lock;
+
+reg cntrl_reset = 0;
+reg [22:0] bounce_cntr = 5000000;
+
+reg dbg_btn_val = 0;
+
+reg [23:0] cntr2 = 10000000;
+
+Gowin_rPLL main_pll(
+    .clkout(chip_clock), //output clkout
+    .lock(pll_lock), //output lock
+    .clkoutd(main_clock), //output clkoutd
+    .clkin(clock) //input clkin
+);
+
+reg cpu_enable_deb = 0;
+
+always_ff @(posedge main_clock) begin
+    if(bounce_cntr == 0) begin
+        bounce_cntr <= 5000000;
+        cntrl_reset <= uart_enable;
+        dbg_btn_val <= debug_btn;
+        cpu_enable_deb <= cpu_enable;
+    end else begin
+        bounce_cntr <= bounce_cntr - 1;
+    end
+end
+
+wire cmd_ready;
+`define READ 1
+`define WRITE 0
+reg [2:0] cmd;
+reg cmd_en;
+
+reg load_waiting = 0;
+
+reg data_transfered = 0;
+reg [23:0] data_cntr_reg = 0;
+
+reg [63:0] data_temp = 0;
+
+typedef enum bit[3:0]
+{
+    Waiting,
+    Len1,
+    Len2,
+    Len3,
+    DataTrans,
+    ReadTest,
+    ReadWait,
+    Done
+} ram_data_state_e;
+
+ram_data_state_e ram_data = Waiting;
+
+assign ledout = ~(ram_data == Waiting);
+assign ledout2 = ~cpu_enable;
+
+reg [9:0] recv_high = 0;
+reg recv_change = 0;
+
+reg write_delay = 0;
+
+always_ff @(posedge controller_clock) begin
+    if(recv_data_ready) begin
+        recv_high <= recv_high + 1;
+    end
+    if(cmd_ready & init_calib_complete) begin
+        if(do_store & wr_data_rdy) begin
+            cmd <= `WRITE;
+            cmd_addr <= eff_addr;
+            cmd_en <= 1;
+            wr_data_en <= 1;
+            wr_data_end <= 1;
+            store_done <= 1;
+        end else
+        if(do_load) begin
+            if(!load_waiting) begin
+                cmd <= `READ;
+                cmd_en <= 1;
+                cmd_addr <= eff_addr;
+                load_waiting <= 1;
+            end else if(rd_data_end) begin
+                load_waiting <= 0;
+                cmd_en <= 0;
+                read_value <= rd_data[63:0];
+                load_done <= 1;
+            end
+        end else begin
+            if(ram_data == Waiting) begin
+                cmd_en <= 0;
+                wr_data_en <= 0;
+                wr_data_end <= 0;
+                load_done <= 0;
+                store_done <= 0;
+            end
+        end
+
+        if ((!data_transfered) & recv_data_ready) begin
+            if (recv_data == 8'hFE) begin
+                ram_data <= Len1;
+                data_transfered <= 1;
+            end
+        end
+        unique case (ram_data)
+            Waiting: begin
+            end
+            Len1: if (recv_data_ready) begin
+                data_cntr_reg[7:0] <= recv_data;
+                ram_data <= Len2;
+            end
+            Len2: if (recv_data_ready) begin
+                data_cntr_reg[15:8] <= recv_data;
+                ram_data <= Len3;
+            end
+            Len3: if (recv_data_ready) begin
+                data_cntr_reg[23:16] <= recv_data;
+                ram_data <= DataTrans;
+                flush_cntr <= 8;
+                cmd <= `WRITE;
+                cmd_addr <= 26'hFF8;
+            end
+            DataTrans: begin
+                if (data_cntr_reg == 0) begin
+                    ram_data <= Waiting;
+                    //if(cpu_enable_deb)
+                        //ram_data <= ReadTest;
+                end else begin
+                    if (recv_data_ready) begin
+                        data_cntr_reg <= data_cntr_reg - 1;
+                        data_temp <= (data_temp << 8) | recv_data;
+                        flush_cntr <= flush_cntr - 1;
+                    end
+                end
+                if (flush_cntr == 0) begin
+                    recv_change <= ~recv_change;
+                    flush_cntr <= 8;
+                    cmd_addr <= cmd_addr + 8;
+                    cmd_en <= 1;
+                    wr_data_en <= 1;
+                    wr_data_end <= 1;
+                    write_delay <= 1;
+                end else begin
+                    cmd_en <= 0;
+                    wr_data_en <= 0;
+                    wr_data_end <= 0;
+                end
+            end
+            ReadTest: begin
+                recv_change <= ~recv_change;
+                cmd <= `READ;
+                cmd_addr <= 26'h1000;
+                cmd_en <= 1;
+                ram_data <= ReadWait;
+            end
+            ReadWait: begin
+                cmd_en <= 0;
+            end
+            endcase
+    end
+end
+
+
+
+reg [3:0] flush_cntr = 0;
+// reg data_trans_temp = 0;
+
+wire ddr_rst;
+wire init_calib_complete;
+
+reg [26:0] cmd_addr = 0;
+
+wire [15:0] wr_data_mask = 16'b1111111100000000;
+wire [127:0] wr_data = {{64{1'b0}}, (ram_data == DataTrans ? data_temp : write_value)};
+reg wr_data_en = 0;
+reg wr_data_end = 0;
+
+wire rd_data_valid;
+wire [127:0] rd_data;
+wire rd_data_end;
+
+wire sr_ack;
+wire ref_ack;
+
+DDR3_Memory_Interface_Top mem(
+		.clk(main_clock), //input clk
+		.memory_clk(chip_clock), //input memory_clk
+		.pll_lock(pll_lock), //input pll_lock
+		.rst_n(cntrl_reset), //input rst_n
+		.clk_out(controller_clock), //output clk_out
+		.ddr_rst(ddr_rst), //output ddr_rst
+		.init_calib_complete(init_calib_complete), //output init_calib_complete
+
+		.cmd_ready(cmd_ready), //output cmd_ready
+		.cmd(cmd), //input [2:0] cmd
+		.cmd_en(cmd_en), //input cmd_en
+		.addr(cmd_addr), //input [26:0] addr
+
+		.wr_data_rdy(wr_data_rdy), //output wr_data_rdy
+		.wr_data(wr_data), //input [127:0] wr_data
+		.wr_data_en(wr_data_en), //input wr_data_en
+		.wr_data_end(wr_data_end), //input wr_data_end
+		.wr_data_mask(wr_data_mask), //input [15:0] wr_data_mask
+
+		.rd_data(rd_data), //output [127:0] rd_data
+		.rd_data_valid(rd_data_valid), //output rd_data_valid
+		.rd_data_end(rd_data_end), //output rd_data_end
+
+		.sr_req(1'b0), //input sr_req
+		.ref_req(1'b0), //input ref_req
+		.sr_ack(sr_ack), //output sr_ack
+		.ref_ack(ref_ack), //output ref_ack
+
+		.burst(1'b0), //input burst
+
+
+		.O_ddr_addr(addr), //output [13:0] O_ddr_addr
+		.O_ddr_ba(ba), //output [2:0] O_ddr_ba
+		.O_ddr_cs_n(cs_n), //output O_ddr_cs_n
+		.O_ddr_ras_n(ras_n), //output O_ddr_ras_n
+		.O_ddr_cas_n(cas_n), //output O_ddr_cas_n
+		.O_ddr_we_n(we_n), //output O_ddr_we_n
+		.O_ddr_clk(ck), //output O_ddr_clk
+		.O_ddr_clk_n(ck_n), //output O_ddr_clk_n
+		.O_ddr_cke(cke), //output O_ddr_cke
+		.O_ddr_odt(odt), //output O_ddr_odt
+		.O_ddr_reset_n(rst_n), //output O_ddr_reset_n
+		.O_ddr_dqm(dm_tdqs), //output [1:0] O_ddr_dqm
+		.IO_ddr_dq(dq), //inout [15:0] IO_ddr_dq
+		.IO_ddr_dqs(dqs), //inout [1:0] IO_ddr_dqs
+		.IO_ddr_dqs_n(dqs_n) //inout [1:0] IO_ddr_dqs_n
+);
+
+
+endmodule

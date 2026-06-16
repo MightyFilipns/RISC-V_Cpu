@@ -442,7 +442,9 @@ always @(posedge clock) begin
     unique case(state)
     Fetch: begin
         clear_illegal <= 0;
+        if(enable) begin
         fetch_do_load <= 1;
+        end
         fetch_data_size <= 32;
 
         if (exe_interrupt) begin
