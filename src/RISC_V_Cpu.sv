@@ -114,6 +114,7 @@ reg [5:0] exe_code;
 wire interrupt_pending;
 reg exe_interrupt;
 
+/*
 `ifndef SYNTHESIS
 initial registers[2] = 2500;  // Stack pointer
 initial registers[1] = 1500;  // Return pointer
@@ -121,6 +122,7 @@ initial registers[1] = 1500;  // Return pointer
 //initial registers[11] = 6;  // Second func argument f
 initial PC = 64'h80001000;
 `endif
+*/
 
 typedef enum bit[3:0]
 {
@@ -443,7 +445,7 @@ always @(posedge clock) begin
     Fetch: begin
         clear_illegal <= 0;
         if(enable) begin
-        fetch_do_load <= 1;
+            fetch_do_load <= 1;
         end
         fetch_data_size <= 32;
 

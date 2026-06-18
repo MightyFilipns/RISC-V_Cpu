@@ -61,7 +61,7 @@ wire [7:0] DataSize;
 assign tx_out = RX;
 assign recv_dbg = recv_change;
 assign recv_dbg2 = recv_was_high;
-/*
+
 RISC_V_Cpu cpu(
     .clock(controller_clock),
     .do_store_o(do_store),
@@ -76,7 +76,6 @@ RISC_V_Cpu cpu(
     .TX(TX),
     .enable(cpu_enable_deb)
 );
-*/
 UART_read uart_data(
     .clock(controller_clock),
     .rx(RX),
@@ -223,12 +222,13 @@ always_ff @(posedge controller_clock) begin
                 end else begin
                     if (recv_data_ready) begin
                         data_cntr_reg <= data_cntr_reg - 1;
-                        data_temp <= (data_temp << 8) | recv_data;
+                        //data_temp <= (data_temp << 8) | recv_data;
+                        data_temp <= (data_temp >> 8) | (recv_data << 56);
                         flush_cntr <= flush_cntr - 1;
                     end
                 end
                 if (flush_cntr == 0) begin
-                    recv_change <= ~recv_change;
+                    //recv_change <= ~recv_change;
                     flush_cntr <= 8;
                     cmd_addr <= cmd_addr + 8;
                     cmd_en <= 1;
@@ -241,6 +241,7 @@ always_ff @(posedge controller_clock) begin
                     wr_data_end <= 0;
                 end
             end
+/*
             ReadTest: begin
                 recv_change <= ~recv_change;
                 cmd <= `READ;
@@ -250,7 +251,7 @@ always_ff @(posedge controller_clock) begin
             end
             ReadWait: begin
                 cmd_en <= 0;
-            end
+            end*/
             endcase
     end
 end
