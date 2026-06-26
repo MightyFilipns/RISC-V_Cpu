@@ -561,6 +561,7 @@ endfunction
 
 task static SetupCSRs();
     current_privilege <= 3;
+    use_new_pc <= 0;
 
     MISA <= 0;
     

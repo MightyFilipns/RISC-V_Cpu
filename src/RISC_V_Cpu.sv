@@ -17,7 +17,7 @@ input wire enable;
 
 // CPU registers
 reg [`REGLEN : 0] registers[32];
-reg [`REGLEN : 0] PC = 63'h1000;
+reg [`REGLEN : 0] PC = 64'h1000;
 reg [31:0] current_insn;
 wire [1:0] current_mode;
 // U - 0
@@ -247,7 +247,7 @@ CSR_Handler CSR_hndl(
     .mtimecmp_o(mtimecmp),
     .mtimecmp_new_val(mtimecmp_new_val),
     .write_mtimecmp(write_mtimecmp),
-    .reset_mod(cpu_enable)
+    .reset_mod(enable)
 );
 
 typedef enum bit[3:0]

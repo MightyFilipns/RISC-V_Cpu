@@ -4,9 +4,7 @@ input wire rx,
 input wire reset,
 
 output reg[7:0] recieve,
-output reg recv_data_ready,
-
-output reg recv_was_high
+output reg recv_data_ready
 );
 
 parameter [9:0] CYCLES_PER_BIT = 80_000_000/115200;
@@ -16,10 +14,6 @@ reg[9:0] recv_cntr = 0;
 reg recieving = 0;
 reg[3:0] recv_current_bit = 0;
 
-
-reg did_trans = 0;
-reg uart_clock = 0;
-
 reg rx1 = 1;
 reg rx2 = 1;
 
@@ -28,8 +22,6 @@ always_ff @(posedge clock) begin
         recv_cntr <= 0;
         recieving <= 0;
         recv_data_ready <= 0;
-        did_trans <= 0;
-        recv_was_high <= 0;
     end
     else begin
         rx1 <= rx;
@@ -49,18 +41,14 @@ always_ff @(posedge clock) begin
                     recv_data_ready <= 1;
                 end
             end
-            uart_clock <= ~uart_clock;
             recv_cntr <= 0;
         end else begin
             recv_cntr <= recv_cntr + 1;
         end
 
+
         if (!rx2 && !recieving) begin
-            if (!did_trans) begin
-                did_trans <= 1;
-            end
             recieving <= 1;
-            recv_was_high <= 1;
             recv_cntr <= CYCLES_PER_BIT >> 1;
         end
 

@@ -59,8 +59,8 @@ wire do_load;
 wire [7:0] DataSize;
 
 assign tx_out = RX;
-assign recv_dbg = recv_change;
-assign recv_dbg2 = recv_was_high;
+assign recv_dbg = TX;
+assign recv_dbg2 = 0;
 
 RISC_V_Cpu cpu(
     .clock(controller_clock),
@@ -81,15 +81,10 @@ UART_read uart_data(
     .rx(RX),
     .reset(cntrl_reset),
     .recieve(recv_data),
-    .recv_data_ready(recv_data_ready),
-
-    .recv_was_high(recv_was_high)
+    .recv_data_ready(recv_data_ready)
 );
 
-wire recv_was_high;
-
 wire [7:0] recv_data;
-wire recv_data_ready;
 
 wire pll_lock;
 
@@ -131,7 +126,7 @@ reg load_waiting = 0;
 reg data_transfered = 0;
 reg [23:0] data_cntr_reg = 0;
 
-reg [63:0] data_temp = 0;
+reg [127:0] data_temp = 0;
 
 typedef enum bit[3:0]
 {
@@ -140,8 +135,6 @@ typedef enum bit[3:0]
     Len2,
     Len3,
     DataTrans,
-    ReadTest,
-    ReadWait,
     Done
 } ram_data_state_e;
 
@@ -150,36 +143,46 @@ ram_data_state_e ram_data = Waiting;
 assign ledout = ~(ram_data == Waiting);
 assign ledout2 = ~cpu_enable;
 
-reg [9:0] recv_high = 0;
-reg recv_change = 0;
+logic [15:0] temp_data_mask; 
 
-reg write_delay = 0;
+reg [2:0] cool_down = 0;
 
+always_comb begin
+    unique case(DataSize)
+        8:  temp_data_mask = 16'b1 << eff_addr[3:0];
+        16: temp_data_mask = 16'b11 << eff_addr[3:0];
+        32: temp_data_mask = 16'b1111 << eff_addr[3:0];
+        64: temp_data_mask = 16'b11111111 << eff_addr[3:0];
+        default: temp_data_mask = '0;
+    endcase
+end
 always_ff @(posedge controller_clock) begin
-    if(recv_data_ready) begin
-        recv_high <= recv_high + 1;
-    end
     if(cmd_ready & init_calib_complete) begin
-        if(do_store & wr_data_rdy) begin
+        if(do_store & wr_data_rdy & cool_down == 0) begin
             cmd <= `WRITE;
-            cmd_addr <= eff_addr;
+            cmd_addr <= eff_addr >> 1;
             cmd_en <= 1;
             wr_data_en <= 1;
             wr_data_end <= 1;
             store_done <= 1;
+            wr_data_mask <= ~temp_data_mask;
+            cool_down <= 4;
         end else
-        if(do_load) begin
+        if(do_load & cool_down == 0) begin
             if(!load_waiting) begin
                 cmd <= `READ;
                 cmd_en <= 1;
-                cmd_addr <= eff_addr;
+                cmd_addr <= eff_addr >> 1;
                 load_waiting <= 1;
             end else if(rd_data_end) begin
                 load_waiting <= 0;
                 cmd_en <= 0;
-                read_value <= rd_data[63:0];
+                read_value <= eff_addr[0] ? (rd_data[63:0] >> 8) : rd_data[63:0];
                 load_done <= 1;
-            end
+                cool_down <= 4;
+            end else begin
+                cmd_en <= 0;
+            end   
         end else begin
             if(ram_data == Waiting) begin
                 cmd_en <= 0;
@@ -188,6 +191,10 @@ always_ff @(posedge controller_clock) begin
                 load_done <= 0;
                 store_done <= 0;
             end
+        end
+
+        if (cool_down != 0) begin
+            cool_down <= cool_down - 1;
         end
 
         if ((!data_transfered) & recv_data_ready) begin
@@ -210,55 +217,39 @@ always_ff @(posedge controller_clock) begin
             Len3: if (recv_data_ready) begin
                 data_cntr_reg[23:16] <= recv_data;
                 ram_data <= DataTrans;
-                flush_cntr <= 8;
+                flush_cntr <= 16;
                 cmd <= `WRITE;
-                cmd_addr <= 26'hFF8;
+                cmd_addr <= 26'h7F8;
             end
             DataTrans: begin
                 if (data_cntr_reg == 0) begin
                     ram_data <= Waiting;
-                    //if(cpu_enable_deb)
-                        //ram_data <= ReadTest;
                 end else begin
                     if (recv_data_ready) begin
                         data_cntr_reg <= data_cntr_reg - 1;
-                        //data_temp <= (data_temp << 8) | recv_data;
-                        data_temp <= (data_temp >> 8) | (recv_data << 56);
+                        data_temp <= (data_temp >> 8) | (recv_data << 120);
                         flush_cntr <= flush_cntr - 1;
                     end
                 end
                 if (flush_cntr == 0) begin
-                    //recv_change <= ~recv_change;
-                    flush_cntr <= 8;
+                    flush_cntr <= 16;
                     cmd_addr <= cmd_addr + 8;
                     cmd_en <= 1;
                     wr_data_en <= 1;
                     wr_data_end <= 1;
-                    write_delay <= 1;
                 end else begin
                     cmd_en <= 0;
                     wr_data_en <= 0;
                     wr_data_end <= 0;
                 end
             end
-/*
-            ReadTest: begin
-                recv_change <= ~recv_change;
-                cmd <= `READ;
-                cmd_addr <= 26'h1000;
-                cmd_en <= 1;
-                ram_data <= ReadWait;
-            end
-            ReadWait: begin
-                cmd_en <= 0;
-            end*/
-            endcase
+        endcase
     end
 end
 
 
 
-reg [3:0] flush_cntr = 0;
+reg [4:0] flush_cntr = 0;
 // reg data_trans_temp = 0;
 
 wire ddr_rst;
@@ -266,8 +257,8 @@ wire init_calib_complete;
 
 reg [26:0] cmd_addr = 0;
 
-wire [15:0] wr_data_mask = 16'b1111111100000000;
-wire [127:0] wr_data = {{64{1'b0}}, (ram_data == DataTrans ? data_temp : write_value)};
+reg [15:0] wr_data_mask = 0; // cmd_addr[0] ? 16'b1111111000000001 : 16'b1111111100000000;
+wire [127:0] wr_data = (ram_data == DataTrans ? data_temp : (128'(write_value) << (8'(eff_addr[3:0]) << 3)));
 reg wr_data_en = 0;
 reg wr_data_end = 0;
 
