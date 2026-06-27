@@ -40,9 +40,6 @@ reg [3:0] IER = 0;
 reg [7:0] DLL = 0;
 reg [7:0] DLM = 0;
 
-reg [3:0] IIR = 0;
-// reg [0:0] FCR = 0;
-
 `define LCR 3
 `define MCR 4
 `define LSR 5
@@ -76,6 +73,10 @@ reg do_load_in = 0;
 reg do_store_in = 0;
 reg [63:0] phy_addr_in;
 */
+
+reg trans_empty = 1;
+reg data_aval = 0;
+
 always_ff @(posedge clock) begin
 
     if (do_send) begin
@@ -84,7 +85,7 @@ always_ff @(posedge clock) begin
 
     if (old_can_send != can_send) begin
         if (can_send & IER[1]) begin
-            IIR <= 4'b0010;
+            trans_empty <= 1;
             // do interrupt
         end
         old_can_send <= can_send;
@@ -92,7 +93,7 @@ always_ff @(posedge clock) begin
 
     if (old_recv != recv_data_ready) begin
         if (recv_data_ready & IER[0]) begin
-            IIR <= 4'b0100;
+            data_aval <= 1;
             // do interrupt
         end
         old_recv <= recv_data_ready;
@@ -150,7 +151,8 @@ always_ff @(posedge clock) begin
                         if (do_load_in) begin
                             // Update LSR
                             UART_regs[`LSR][1:0] <= 0;
-                            IIR <= 1;
+                            if(!DLAB)
+                                data_aval <= 0;
 
                             out_val[7:0] <= DLAB ? DLL : RBR;
                             out_val[63:8] <= 0;
@@ -162,7 +164,7 @@ always_ff @(posedge clock) begin
                             if (DLAB) begin
                                 DLL[7:0] <= write_value_in[7:0];
                             end else begin
-                                IIR <= 1;
+                                trans_empty <= 0;
                                 THR[7:0] <= write_value_in[7:0];
                                 do_send <= 1;
                             end
@@ -190,8 +192,14 @@ always_ff @(posedge clock) begin
                     end
                     2: begin
                         if (do_load_in) begin
-                            IIR <= 1;
-                            out_val[3:0] <= IIR;
+                            out_val[0] <= ~(trans_empty | data_aval);
+                            if(trans_empty)
+                                out_val[3:1] <= 1;
+                            else if(data_aval)
+                                out_val[3:1] <= 2;
+                            else
+                                out_val[3:1] <= 7;
+                            
                             out_val[63:4] <= 0;
                             load_done_out <= 1;
                         end
@@ -222,7 +230,6 @@ always_ff @(posedge clock) begin
                     end
                     `LSR: begin
                         if (do_load_in) begin
-                            IIR <= 1;
                             out_val[6:0] <= UART_regs[`LSR][6:0];
                             out_val[63:7] <= 0;
                             load_done_out <= 1;
