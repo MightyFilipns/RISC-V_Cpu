@@ -83,7 +83,8 @@
 `define SRET 'b0001000_00010
 `define MRET 'b0011000_00010
 `define MNRET 'b0111000_00010
-
+`define WFI 'b0001000_00101
+`define SFENCE_VMA 12'b0001001?????
 // Funct7 for M extension
 `define M_EXT 'b1
 // Funct3 for M extension

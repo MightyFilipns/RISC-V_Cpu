@@ -88,6 +88,8 @@ always_ff @(posedge clock) begin
             trans_empty <= 1;
             // do interrupt
         end
+        UART_regs[`LSR][5] <= 1;
+        UART_regs[`LSR][6] <= 1;
         old_can_send <= can_send;
     end
 
@@ -96,6 +98,7 @@ always_ff @(posedge clock) begin
             data_aval <= 1;
             // do interrupt
         end
+        UART_regs[`LSR][0] <= 1;
         old_recv <= recv_data_ready;
     end
 
@@ -124,9 +127,6 @@ always_ff @(posedge clock) begin
         do_store_out <= 0;
     end else if (do_load_in || do_store_in) begin
         unique casez (phy_addr_in)
-            64'h40004000: begin
-                // TODO: implement regs
-            end
             64'h4000BFF8: begin /*MTIME*/
                 if (do_load_in) begin
                     out_val <= MTIME;
@@ -141,6 +141,24 @@ always_ff @(posedge clock) begin
                 if (do_store_in) begin
                     write_mtimecmp <= 1;
                     mtimecmp_new_val <= write_value_in;
+                    store_done_out <= 1;
+                end
+            end
+            64'h40000000: begin /*MSIP*/
+                if (do_load_in) begin
+                    out_val <= 0;
+                    load_done_out <= 1;
+                end
+                if (do_store_in) begin
+                    store_done_out <= 1;
+                end
+            end
+            64'h30?0????: begin /*PLIC*/
+                if (do_load_in) begin
+                    out_val <= 0;
+                    load_done_out <= 1;
+                end
+                if (do_store_in) begin
                     store_done_out <= 1;
                 end
             end
@@ -166,6 +184,8 @@ always_ff @(posedge clock) begin
                             end else begin
                                 trans_empty <= 0;
                                 THR[7:0] <= write_value_in[7:0];
+                                UART_regs[`LSR][5] <= 0;
+                                UART_regs[`LSR][6] <= 0;
                                 do_send <= 1;
                             end
                             store_done_out <= 1;
@@ -202,6 +222,9 @@ always_ff @(posedge clock) begin
                             
                             out_val[63:4] <= 0;
                             load_done_out <= 1;
+                        end
+                        if (do_store_in) begin
+                            store_done_out <= 1;
                         end
                     end
                     `LCR: begin

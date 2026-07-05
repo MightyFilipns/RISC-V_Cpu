@@ -80,11 +80,13 @@ always @(posedge clock) begin
     endcase
 end
 
-typedef enum bit[1:0]
+typedef enum bit[2:0]
 {
     Atomic_idle,
     Atomic_st1,
-    Atomic_st2
+    AtomicWait1,
+    Atomic_st2,
+    AtomicStoreDoneWait
 } Atomic_state_e;
 
 Atomic_state_e atc_state = Atomic_idle;
@@ -96,7 +98,7 @@ task WaitMem();
             `ATOMIC: begin
                 atc_state <= Atomic_st1;
                 v1 <= is_wide ? `EXT_32(read_value) : read_value;
-
+                do_load <= 0; // Needs to be set earlier because of IOMMU bugs
             end
             default: begin
                 // TODO: triggers for some reason
@@ -110,13 +112,21 @@ task WaitMem();
             comp_val[1] <= $unsigned(v1) > $unsigned(v2);
             comp_val[2] <= $signed(v2) > $signed(v1);
             comp_val[3] <= $unsigned(v2) > $unsigned(v1);
+            atc_state <= AtomicWait1;
+        end
+        AtomicWait1: begin
             atc_state <= Atomic_st2;
         end
         Atomic_st2: begin
             HandleAtomicFinish(func3, out_val, read_value, func5, rs1_v, rs2_v, write_value, do_store, DataSize, eff_addr, write_to_rd, is_wide, v2, v1, comp_val);
-            done <= 1;
-            state <= Idle;
-            atc_state <= Atomic_idle;
+            atc_state <= AtomicStoreDoneWait;
+        end
+        AtomicStoreDoneWait: begin
+            if(store_done || func5 == `LOAD_RESERVED) begin
+                done <= 1;
+                state <= Idle;
+                atc_state <= Atomic_idle;
+            end
         end
         Atomic_idle: begin end
     endcase

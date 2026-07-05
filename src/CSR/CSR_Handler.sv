@@ -34,6 +34,8 @@ input wire [63:0] mtimecmp_new_val;
 input wire write_mtimecmp;
 input wire reset_mod;
 
+`define ILL_INSN 2
+
 assign mtime_o = MTIME;
 assign mtimecmp_o = MTIMECMP;
 
@@ -50,9 +52,9 @@ assign MXR = MSTATUS[19];
 
 `define DEF_CSR(name, ID) reg [`REGLEN:0] name; localparam name``_ID = ID;
 `define DEF_CSR_SHADOW(name, ID) localparam name``_ID = ID;
-`define RET_CSR(name) name``_ID: return name;
+`define RET_CSR(name) name``_ID: v <= name;
 
-`define RET_CSR_SHADOW(name, name2) name``_ID: return name2;
+`define RET_CSR_SHADOW(name, name2) name``_ID: v <= name2;
 
 // SSTATUS_ID: WriteToSSTATUS(inp);
 
@@ -62,14 +64,15 @@ assign MXR = MSTATUS[19];
 
 reg [63:0] MTIME;
 reg [63:0] MTIMECMP;
+/*
 `DEF_CSR_SHADOW(MTIME, 'hFC1)
-`DEF_CSR_SHADOW(MTIMECMP, 'h7C1)
+`DEF_CSR_SHADOW(MTIMECMP, 'h7C1)*/
 
 
 // U mode CSRS
 `DEF_CSR(FCSR, 'h003)
-localparam FRM_ID = 'hC02;
-localparam FFLAGS_ID = 'hC01;
+localparam FRM_ID = 'h002;
+localparam FFLAGS_ID = 'h001;
 `DEF_CSR_SHADOW(TIME, 'hC01)
 `DEF_CSR_SHADOW(CYCLE, 'hC00)
 `DEF_CSR_SHADOW(INSTRET, 'hC02)
@@ -86,8 +89,8 @@ localparam FFLAGS_ID = 'hC01;
 `DEF_CSR(MIDELEG, 'h303)
 `DEF_CSR(MIP, 'h344)
 `DEF_CSR(MIE, 'h304)
-`DEF_CSR(MCYCLE, 'h304)
-`DEF_CSR(MINSTRET, 'h304)
+`DEF_CSR(MCYCLE, 'hB00)
+`DEF_CSR(MINSTRET, 'hB02)
 `DEF_CSR(MCOUNTEREN, 'h306)
 `DEF_CSR(MCOUNTINHIBIT, 'h320)
 `DEF_CSR(MSCRATCH, 'h340)
@@ -200,6 +203,7 @@ always @(posedge clock) begin
                 f3 <= current_insn[14:12];
                 CSRi <= current_insn[31 : 20];
                 val1_local <= val1;
+                can_read <= current_privilege >= min_privlg;
             end else begin
                 state <= Idle;
                 illegal_insn <= 1;
@@ -207,7 +211,6 @@ always @(posedge clock) begin
         end
         Decode: begin
             HandleSYSTEM();
-            can_read <= current_privilege >= min_privlg;
         end
         CSR_Handle: HandleCSR();
         ECALL_Handle: HandleSYSTEM_SPECIAL();
@@ -222,7 +225,7 @@ task static HandleSYSTEM();
     if(f3 == `ECALL_EBREAK) begin
         state <= ECALL_Handle;
     end else begin
-        v <= ReadCSR();
+        ReadCSR();
         state <= CSR_Handle;
         // TODO: handle invalid f3 values
     end
@@ -249,8 +252,10 @@ task static HandleSYSTEM_SPECIAL();
     `MRET: HandleMRET();
     `SRET: HandleSRET();
     `ECALL: HandleECALL();
-    //12'b0001001?????: begin end // SFENCE.VMA
-    default: begin $display("Unhandled SYSTEM f12: %h", f12); end
+    `EBREAK: DoException(0, 3);
+    `WFI: begin $display("WFI exiting"); $finish(); end
+    `SFENCE_VMA: begin end
+    default: begin $display("Unhandled SYSTEM f12: %h at %h", f12, current_pc); end
     endcase
 
     state <= Idle;
@@ -261,7 +266,7 @@ task automatic DoException(input interrupt, input [5:0] code);
     // TODO: handle vectored mode
     // TODO: write mtval/stval
     logic [63:0] cause = {{interrupt, {57{1'b0}}, code}};
-    if(interrupt ? MIDELEG[code] : MEDELEG[code]) begin
+    if((interrupt ? MIDELEG[code] : MEDELEG[code]) && current_privilege != `MACHINE) begin
         WriteToSCAUSE(cause);
         new_pc <= STVEC;
         SEPC <= current_pc;
@@ -382,14 +387,23 @@ task static WriteCSR(input [63:0] inp);
         `WRT_CSR(SENVCFG)
         `WRT_CSR(SATP)
         `WRT_CSR(MEDELEG)
-        MTIMECMP_ID: begin MTIMECMP <= inp; MIP[`MTIP] <= 0; end
+        `WRT_CSR(MIDELEG)
+        `WRT_CSR(MENVCFG)
+        // MTIMECMP_ID: begin MTIMECMP <= inp; MIP[`MTIP] <= 0; end
 
         // TODO: MENVCFG for U mode
-        default: begin end //$display("Unhandled CSR index: %x", CSRi);
+        default: begin DoException(0, `ILL_INSN); $display("Unhandled CSR index: %x", CSRi); end 
         endcase
+    end else begin
+        DoException(0, `ILL_INSN);
     end
 endtask
 
+task static WriteToMENVCFG(input [63:0] inp);
+    // READ-only 0
+    MENVCFG <= 0;
+endtask
+task static WriteToMIDELEG(input [63:0] inp); MIDELEG <= inp; endtask
 task static WriteToMEDELEG(input [63:0] inp); MEDELEG <= inp; endtask
 task static WriteToMCYCLE(input [63:0] inp); MCYCLE <= inp; endtask
 task static WriteToMINSTRET(input [63:0] inp); MINSTRET <= inp; endtask
@@ -503,20 +517,20 @@ task static WriteToSATP(input [63:0] inp);
     SATP_update <= 1;
 endtask
 
-function bit[`REGLEN : 0] ReadCSR();
+task static ReadCSR();
 if(can_read) begin
     unique case(CSRi)
-    MISA_ID: return MISA;
-    MVENDORID_ID: return MVENDORID;
-    MARCHID_ID: return MARCHID;
-    MSTATUS_ID: return MSTATUS;
-    MTVEC_ID: return MTVEC;
-    MEDELEG_ID: return MEDELEG;
-    MIDELEG_ID: return MIDELEG;
-    MIP_ID: return MIP;
-    MIE_ID: return MIE;
-    MCYCLE_ID: return MCYCLE;
-    MINSTRET_ID: return MINSTRET;
+    `RET_CSR(MISA)
+    `RET_CSR(MVENDORID)
+    `RET_CSR(MARCHID)
+    `RET_CSR(MSTATUS)
+    `RET_CSR(MTVEC)
+    `RET_CSR(MEDELEG)
+    `RET_CSR(MIDELEG)
+    `RET_CSR(MIP)
+    `RET_CSR(MIE)
+    `RET_CSR(MCYCLE)
+    `RET_CSR(MINSTRET)
     `RET_CSR(MCOUNTEREN)
     `RET_CSR(MCOUNTINHIBIT)
     `RET_CSR(MSCRATCH)
@@ -538,26 +552,27 @@ if(can_read) begin
     `RET_CSR(STVAL)
     `RET_CSR(SENVCFG)
     `RET_CSR(SATP)
-    `RET_CSR(MEDELEG)
-
 
     `RET_CSR_SHADOW(TIME, MTIME)
     `RET_CSR_SHADOW(CYCLE, MCYCLE)
     `RET_CSR_SHADOW(INSTRET, MINSTRET)
 
-    // Temp
+   /* // Temp
     `RET_CSR(MTIME)
-    `RET_CSR(MTIMECMP)
+    `RET_CSR(MTIMECMP)*/
 
-    FFLAGS_ID: return {{59{1'b0}} ,FCSR[4:0]};
-    FRM_ID: return {{57{1'b0}}, FCSR[7:5], {4{1'b0}}};
+    FFLAGS_ID: v <= {{59{1'b0}} ,FCSR[4:0]};
+    FRM_ID: v <=  {{57{1'b0}}, FCSR[7:5], {4{1'b0}}};
 
-    SSTATUS_ID: return {{30{1'b0}}, MSTATUS[33:0]};
+    SSTATUS_ID: v <=  {{30{1'b0}}, MSTATUS[33:0]};
     // TODO: handle HW perf counters
-    default: return 69; // throw some kind of exception or error???
+    default: begin DoException(0, `ILL_INSN); v <= 0; end // throw some kind of exception or error???
     endcase
+end else begin
+    DoException(0, `ILL_INSN);
+    v <=  0;
 end
-endfunction
+endtask
 
 task static SetupCSRs();
     current_privilege <= 3;

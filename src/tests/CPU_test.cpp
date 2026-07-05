@@ -8,6 +8,7 @@
 #include <fstream>
 #include <vector>
 #include <cfenv>
+#include <csignal>
 #include <elfio/elfio.hpp>
 #include <filesystem>
 namespace fs = std::filesystem;
@@ -18,22 +19,24 @@ namespace fs = std::filesystem;
 #include "/usr/share/verilator/include/verilated.h"
 #include "/usr/share/verilator/include/verilated_funcs.h"
 #include "/usr/share/verilator/include/verilated_vcd_c.h"
-#include "/home/Filip/.config/Code-OSS/User/workspaceStorage/f1c450fb8d77d404d259361fc841af19/teros-technology.teroshdl/teroshdl/RISCV_CPU_20260417104026_5c9d4f16d3ee4b62/VRISC_V_Cpu.h"
-#include "/home/Filip/.config/Code-OSS/User/workspaceStorage/f1c450fb8d77d404d259361fc841af19/teros-technology.teroshdl/teroshdl/RISCV_CPU_20260417104026_5c9d4f16d3ee4b62/VRISC_V_Cpu___024root.h"
+#include "/home/Filip/.config/Code-OSS/User/workspaceStorage/f1c450fb8d77d404d259361fc841af19/teros-technology.teroshdl/teroshdl/RISCV_CPU_20260609192439_933d291de82f3a17/VRISC_V_Cpu.h"
+#include "/home/Filip/.config/Code-OSS/User/workspaceStorage/f1c450fb8d77d404d259361fc841af19/teros-technology.teroshdl/teroshdl/RISCV_CPU_20260609192439_933d291de82f3a17/VRISC_V_Cpu___024root.h"
 //#include "VRISC_V_Cpu.h"
 //#include "VRISC_V_Cpu___024root.h"
 using namespace std;
 
-const int mem_size = 200000;
+constexpr int mem_size = 50000000;
 const uint offset_mem = 0x80000000;
+constexpr int max_cycle = 1'000'000'000;
 void* cpu_memory = nullptr;
 
 constexpr bool Single_test = true;
-const char * file_to_read = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ui-pt-add";
+const char * file_to_read = "/run/media/Filip/E_Volume/programming/clion/RISC-V_test/cmake-build-debug-risc-v64/RISC_V_test.bin";//"/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ua-p-amoadd";
 
+bool load_raw = true;
 const char * test_dir = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/";
 // string test_prefix = "rv64um-p-";
-string test_prefix = "rv64ui-v-";
+string test_prefix = "rv64ua-p-";
 int RunTest(const char * str, bool do_trace);
 void RunAllTests();
 
@@ -100,9 +103,9 @@ int RunTest(const char * str, bool do_trace)
 
 	ELFIO::elfio reader;
 
-	int to_host_addr = 0;
+	int to_host_addr = -0x100;
 
-	if (reader.load(str))
+	if (!load_raw && reader.load(str))
 	{
 		for (auto & section : reader.sections)
 		{
@@ -131,11 +134,38 @@ int RunTest(const char * str, bool do_trace)
 		}
 	}
 
+	if(load_raw)
+	{
+		streampos size;
+		char * memblock;
+		ifstream file (str, ios::in|ios::binary|ios::ate);
+		if (file.is_open())
+		{
+			size = file.tellg();
+			memblock = new char [size];
+			file.seekg (0, ios::beg);
+			file.read (memblock, size);
+			file.close();
+
+			memcpy(static_cast<uint8_t*>(cpu_memory) + 0xFF000, memblock, size);
+
+			delete[] memblock;
+		}
+	}
+
 	// Tick the clock until we are done
 	int cycle = 1;
 	tb->clock = 0;
+	tb->RX = 1;
+	tb->enable = 0;
+	tb->eval();
+	tb->clock = 1;
+	tb->eval();
+	tb->enable = 1;
+	tb->clock = 0;
 
-	bool max_cycle = false;
+	bool max_cycle_reached = false;
+	bool has_printed = false;
 	while(!Verilated::gotFinish())
 	{
 		// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
@@ -143,8 +173,32 @@ int RunTest(const char * str, bool do_trace)
 		uint32_t addr = tb->eff_addr;
 		if (addr != 0)
 		{
-			addr -= offset_mem;
+			// addr -= offset_mem;
 		}
+
+/*
+		if (tb->rootp->RISC_V_Cpu__DOT__PC == 0x110944)
+		{
+			//std::raise(SIGTRAP);
+		}
+*/
+		auto thr = tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__THR;
+		auto ts = tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__do_send;
+
+
+		if (ts && !has_printed)
+		{
+			cout << thr;
+			has_printed = true;
+		}
+/*
+		if (do_trace)
+		{
+			m_trace->dump(cycle);
+		}
+*/
+		if (has_printed && !ts)
+			has_printed = false;
 
 		if (tb->load_done_in)
 			tb->load_done_in = false;
@@ -152,9 +206,10 @@ int RunTest(const char * str, bool do_trace)
 		if (tb->store_done_in)
 			tb->store_done_in = false;
 
+
 		if (addr < 0 || addr >= mem_size)
 		{
-			// cout << "Address out of bounds: " << addr << endl;
+
 		}
 		else
 		{
@@ -196,23 +251,18 @@ int RunTest(const char * str, bool do_trace)
 			}
 		}
 
-		if (do_trace)
-		{
-			m_trace->dump(cycle);
-			m_trace->flush();
-		}
-
 		cycle++;
 		tb->clock = tb->clock == 0 ? 1 : 0;
+
 		if (addr == to_host_addr || addr == to_host_addr + 0x40)
 		{
 			// cout << "Reached end" << endl;
 			break;
 		}
-        if(cycle == 150000)
+        if(cycle == max_cycle)
         {
         	cout << "Max cycle count exceeded. Exiting " << endl;
-			max_cycle = true;
+			max_cycle_reached = true;
         	break;
         }
 	}
@@ -236,9 +286,14 @@ int RunTest(const char * str, bool do_trace)
 
 	if (do_trace)
 	{
+		m_trace->flush();
 		m_trace->close();
 		m_trace = nullptr;
 	}
 
+	cout << "Final Cycle: " << cycle << endl;
+
 	return failed_test;
 }
+
+

@@ -219,7 +219,7 @@ always_ff @(posedge controller_clock) begin
                 ram_data <= DataTrans;
                 flush_cntr <= 16;
                 cmd <= `WRITE;
-                cmd_addr <= 26'h7F8;
+                cmd_addr <= 26'h7F7F8;
             end
             DataTrans: begin
                 if (data_cntr_reg == 0) begin

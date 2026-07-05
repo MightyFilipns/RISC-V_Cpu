@@ -17,7 +17,7 @@ input wire enable;
 
 // CPU registers
 reg [`REGLEN : 0] registers[32];
-reg [`REGLEN : 0] PC = 64'h1000;
+reg [`REGLEN : 0] PC = 64'hFF000;
 reg [31:0] current_insn;
 wire [1:0] current_mode;
 // U - 0

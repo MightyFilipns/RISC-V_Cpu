@@ -12,23 +12,35 @@
         device_type = "memory";
         reg = <0x00000000 0x08000000>;
     };
-    
+
+    reserved-memory {
+        #address-cells = <1>;
+        #size-cells = <1>;
+        ranges;
+
+        opensbi@FF000 {
+            reg = <0xFF000 0x085000>;
+            no-map;
+        };
+    };
+
     cpus {
         #address-cells = <1>;
         #size-cells = <0>;
-        
+
+        timebase-frequency = <80000000>;
+
         cpu@0 {
             reg = <0>;
             device_type = "cpu";
-            clock-frequency = <0x5F5E100>;
-            timebase-frequency =  <0x5F5E100>;
             status = "okay";
             
             compatible = "riscv";
             mmu-type = "riscv,sv39";
             riscv,isa-base = "rv64i";
             riscv,isa-extensions = "i", "m", "a";
-            
+            clock-frequency = <80000000>;
+
             cpu0_intc: interrupt-controller {
                 compatible = "riscv,cpu-intc";
                 interrupt-controller;
@@ -44,21 +56,21 @@
         compatible = "sifive,plic-1.0.0";
         interrupt-controller;
         interrupts-extended = <&cpu0_intc 11 &cpu0_intc 9>;
-        reg = <0x30000000 0x4000000>;
-        riscv,ndev = <10>;
+        reg = <0x30000000 0x400000>;
+        riscv,ndev = <0>;
     };
     
     
     clint@40000000 {
         compatible = "sifive,clint0";
-        reg = <0x40000000 0x10000>;
+        reg = <0x40000000 0xC000>;
         interrupts-extended = <&cpu0_intc 3 &cpu0_intc 7>;
     };
     
     serial@10000000 {
         compatible = "ns16550";
-        reg = <0x10000000 0x100>;
-        clock-frequency = <100000000>;
+        reg = <0x10000000 0x10>;
+        clock-frequency = <80000000>;
         current-speed = <115200>;
         no-loopback-test;
         interrupt-parent = <&plic>;
