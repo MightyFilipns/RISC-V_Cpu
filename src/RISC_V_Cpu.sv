@@ -482,7 +482,7 @@ always @(posedge clock) begin
             // No subsystem managed to parse the insn
             clear_illegal <= 1;
             `ifndef SYNTHESIS
-                $display("Illegal insn detected. Exiting");
+                $display("Illegal insn detected Insn: %h PC: %h. Exiting", current_insn, PC);
                 $finish();
             `endif
         end

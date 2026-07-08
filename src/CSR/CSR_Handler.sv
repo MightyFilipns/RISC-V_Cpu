@@ -126,7 +126,7 @@ wire[3:0] VIRTUAL_MODE = SATP[63:60];
 reg [11 : 0] CSRi = 0; 
 
 wire read_only_reg = CSRi[11:10] == 2'b11;
-wire [1:0] min_privlg = CSRi[9:8];
+wire [1:0] min_privlg = current_insn[29:28];
 
 wire [11:0] f12 = current_insn[31:20];
 
@@ -392,10 +392,11 @@ task static WriteCSR(input [63:0] inp);
         // MTIMECMP_ID: begin MTIMECMP <= inp; MIP[`MTIP] <= 0; end
 
         // TODO: MENVCFG for U mode
-        default: begin DoException(0, `ILL_INSN); $display("Unhandled CSR index: %x", CSRi); end 
+        default: begin DoException(0, `ILL_INSN); $display("Unknown CSR WRITE index: %x", CSRi); end 
         endcase
     end else begin
         DoException(0, `ILL_INSN);
+        $display("NO WRITE CSR index: %x", CSRi);
     end
 endtask
 
@@ -566,11 +567,13 @@ if(can_read) begin
 
     SSTATUS_ID: v <=  {{30{1'b0}}, MSTATUS[33:0]};
     // TODO: handle HW perf counters
-    default: begin DoException(0, `ILL_INSN); v <= 0; end // throw some kind of exception or error???
+    default: begin DoException(0, `ILL_INSN); v <= 0; $display("Unknown CSR READ index: %x", CSRi);  end // throw some kind of exception or error???
     endcase
 end else begin
     DoException(0, `ILL_INSN);
     v <=  0;
+    $display("NO READ CSR index: %x, rpvlg: %h", CSRi, current_privilege);
+    $finish();
 end
 endtask
 

@@ -251,8 +251,6 @@ reg flag3;
 reg flag4;
 
 task automatic DIV_MOD(input do_mod);
-
-    // reg [63:0] res;
     reg do_div = 0;
     case(div_state)
         Idle_div: begin end
