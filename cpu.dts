@@ -18,8 +18,8 @@
         #size-cells = <1>;
         ranges;
 
-        opensbi@FF000 {
-            reg = <0xFF000 0x085000>;
+        opensbi@200000 {
+            reg = <0x200000 0x085000>;
             no-map;
         };
     };
@@ -38,7 +38,7 @@
             compatible = "riscv";
             mmu-type = "riscv,sv39";
             riscv,isa-base = "rv64i";
-            riscv,isa-extensions = "i", "m", "a";
+            riscv,isa-extensions = "i", "m", "a", "zicsr", "zicntr";
             clock-frequency = <80000000>;
 
             cpu0_intc: interrupt-controller {

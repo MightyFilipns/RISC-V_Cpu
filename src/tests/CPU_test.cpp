@@ -25,13 +25,13 @@ namespace fs = std::filesystem;
 //#include "VRISC_V_Cpu___024root.h"
 using namespace std;
 
-constexpr int mem_size = 50000000;
+constexpr int mem_size = 128*1024*1024;
 const uint offset_mem = 0x80000000;
-constexpr int max_cycle = 1'000'000'000;
+constexpr int max_cycle = 1863999587;//2'000'000'000;
 void* cpu_memory = nullptr;
 
 constexpr bool Single_test = true;
-const char * file_to_read = "/run/media/Filip/E_Volume/programming/clion/RISC-V_test/cmake-build-debug-risc-v64/RISC_V_test.bin";//"/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ua-p-amoadd";
+const char * file_to_read = "/home/Filip/Documents/buildroot/output/images/RISC_V_test2.bin";//"/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ua-p-amoadd";
 
 bool load_raw = true;
 const char * test_dir = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/";
@@ -42,7 +42,7 @@ void RunAllTests();
 
 int last_addr = 0;
 
-int main(int argc, char **argv)
+int main(int argc, char **argv) 
 {
 	cpu_memory = malloc(mem_size);
 
@@ -147,7 +147,7 @@ int RunTest(const char * str, bool do_trace)
 			file.read (memblock, size);
 			file.close();
 
-			memcpy(static_cast<uint8_t*>(cpu_memory) + 0xFF000, memblock, size);
+			memcpy(static_cast<uint8_t*>(cpu_memory) + 0x1FF000, memblock, size);
 
 			delete[] memblock;
 		}
@@ -166,6 +166,7 @@ int RunTest(const char * str, bool do_trace)
 
 	bool max_cycle_reached = false;
 	bool has_printed = false;
+	bool trapped = 0;
 	while(!Verilated::gotFinish())
 	{
 		// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
@@ -175,11 +176,12 @@ int RunTest(const char * str, bool do_trace)
 		{
 			// addr -= offset_mem;
 		}
-
 /*
-		if (tb->rootp->RISC_V_Cpu__DOT__PC == 0x110944)
+
+		if(tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff8015040c && !trapped)
 		{
-			//std::raise(SIGTRAP);
+			trapped = true;
+			std::raise(SIGTRAP);
 		}
 */
 		auto thr = tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__THR;
@@ -191,12 +193,12 @@ int RunTest(const char * str, bool do_trace)
 			cout << thr;
 			has_printed = true;
 		}
-/*
-		if (do_trace)
+
+		if (do_trace && cycle > (1863999487 - 100'000))
 		{
 			m_trace->dump(cycle);
 		}
-*/
+
 		if (has_printed && !ts)
 			has_printed = false;
 
@@ -295,5 +297,3 @@ int RunTest(const char * str, bool do_trace)
 
 	return failed_test;
 }
-
-

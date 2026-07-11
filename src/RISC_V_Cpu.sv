@@ -17,7 +17,7 @@ input wire enable;
 
 // CPU registers
 reg [`REGLEN : 0] registers[32];
-reg [`REGLEN : 0] PC = 64'hFF000;
+reg [`REGLEN : 0] PC = 64'h1FF000;
 reg [31:0] current_insn;
 wire [1:0] current_mode;
 // U - 0
@@ -178,7 +178,7 @@ MMU mmu(
     .out_val(mmu_val),
     .do_load(mmu_do_load),
     .do_store(mmu_do_store),
-    .load_done(load_done),
+    .load_done(load_done & (!trans_active | trans_done)),
     .done(mmu_done),
     .reset(submodule_reset),
     .eff_addr(mmu_eff_addr),
@@ -482,7 +482,10 @@ always @(posedge clock) begin
             // No subsystem managed to parse the insn
             clear_illegal <= 1;
             `ifndef SYNTHESIS
-                $display("Illegal insn detected Insn: %h PC: %h. Exiting", current_insn, PC);
+                $display("Illegal insn detected Insn: %h PC: %h. MMU Active: %b Exiting", current_insn, PC, trans_active);
+                if(trans_active) begin
+                    $display("PHY addr: %h", eff_addr_phy);
+                end
                 $finish();
             `endif
         end

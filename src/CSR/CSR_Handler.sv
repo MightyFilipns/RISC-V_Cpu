@@ -542,6 +542,7 @@ if(can_read) begin
     `RET_CSR(MENVCFG)
     `RET_CSR(FCSR)
     `RET_CSR(MHARTID)
+    `RET_CSR(MIMPID)
 
     `RET_CSR(STVEC)
     `RET_CSR(SIP)
