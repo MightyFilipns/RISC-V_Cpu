@@ -100,7 +100,7 @@ task automatic HandleAtomicFinish(
     input logic [3:0] comp_val
 );
     unique case(func5)
-    `LOAD_RESERVED: out_val <= { {32{read_value[31]}}, read_value[31:0] };
+    `LOAD_RESERVED: out_val <= is_wide ? {{32{read_value[31]}}, read_value[31:0] } : read_value;
     `STORE_CONDITIONAL: begin end
     default: HandleAMOFinish(func5, read_value, rs1_v, rs2_v, out_val, write_value, do_store, DataSize, eff_addr, write_to_rd, is_wide, v2, v1, comp_val);
     endcase
@@ -129,7 +129,7 @@ out_val <= v1;
 write_to_rd <= 1;
     unique case (func5)
     `AMOSWAP: begin write_value <= v2; end
-    `AMOADD: write_value <= v1 + v2;
+    `AMOADD: write_value <= v1 + v2; // TODO: proper WIDE sign extension
     `AMOAND: write_value <= v1 & v2;
     `AMOOR: write_value <= v1 | v2;
     `AMOXOR: write_value <= v1 ^ v2;
