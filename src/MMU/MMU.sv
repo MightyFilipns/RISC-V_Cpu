@@ -70,8 +70,10 @@ always @(posedge clock) begin
         v2 <= (current_insn[14:12] == `ATOMIC_WIDE) ? `EXT_32(rs2_v) : rs2_v;
         res_set_valid_equals <= res_set_valid && reseravtion_set == rs1_v;
     end
-    if(clear_illegal)
+    if(clear_illegal) begin
         illegal_insn <= 0;
+        DataSize <= 0;
+    end
     else
     unique case(state)
         Idle: begin end

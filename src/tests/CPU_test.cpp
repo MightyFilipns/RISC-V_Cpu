@@ -52,6 +52,9 @@ int main(int argc, char **argv)
 	// Initialize Verilators variables
 	Verilated::commandArgs(argc, argv);
 
+	// Disable buffering so vscode prints immediately
+	setvbuf(stdout, NULL, _IONBF, 0);
+
 	if (Single_test)
 	{
 		RunTest(file_to_read, true);
