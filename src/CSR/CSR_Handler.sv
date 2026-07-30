@@ -41,7 +41,7 @@ assign mtimecmp_o = MTIMECMP;
 
 reg[63:0] val1_local = 0;
 reg[2:0] f3 = 0; //current_insn[14:12];
-reg[63:0] uimm = 0;//{{58{1'b0}}, current_insn[20:15]};
+wire[63:0] uimm = {{58{1'b0}}, current_insn[20:15]};
 wire[4:0] rs1 = current_insn[19:15];
 wire[4:0] rd = current_insn[11:7];
 
@@ -443,9 +443,13 @@ endtask
 
 task static WriteToSSTATUS(input [63:0] inp);
     MSTATUS[1] <= inp[1]; // SIE
-    MSTATUS[3] <= inp[3]; // MIE
-    MSTATUS[24:5] <= inp[24:5];
+    MSTATUS[6:5] <= inp[6:5];
+    MSTATUS[10:8] <= inp[10:8];
+    MSTATUS[16:13] <= inp[16:13];
+    MSTATUS[19:18] <= inp[19:18];
+    MSTATUS[24:23] <= inp[24:23];
     MSTATUS[33:32] <= inp[33:32];
+    MSTATUS[63] <= inp[63];
 endtask
 
 task static WriteToMTVEC(input [63:0] inp);
@@ -566,7 +570,7 @@ if(can_read) begin
     FFLAGS_ID: v <= {{59{1'b0}} ,FCSR[4:0]};
     FRM_ID: v <=  {{57{1'b0}}, FCSR[7:5], {4{1'b0}}};
 
-    SSTATUS_ID: v <=  {{30{1'b0}}, MSTATUS[33:0]};
+    SSTATUS_ID: v <=  {MSTATUS[63], {29{1'b0}}, MSTATUS[33:0]};
     // TODO: handle HW perf counters
     default: begin DoException(0, `ILL_INSN); v <= 0; $display("Unknown CSR READ index: %x", CSRi);  end // throw some kind of exception or error???
     endcase
