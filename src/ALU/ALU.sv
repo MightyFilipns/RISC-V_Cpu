@@ -46,7 +46,7 @@ typedef enum bit[3 : 0]
     OpXor
 } alu_op_mode_e;
 
-wire[63:0] bits_to_return = return_high_bits ? unsigned_result[127:64] : unsigned_result[63:0];
+wire[127:0] bits_to_return = is_result_negative && !special_case ? ~unsigned_result + 1 : unsigned_result;
 
 typedef enum bit[1 : 0]
 {
@@ -112,10 +112,7 @@ always @(posedge clk) begin
         end
     end
     Finalize: begin
-        if(is_signed_res) begin
-            outval <= is_result_negative && !special_case ? ~bits_to_return + 1 : bits_to_return;
-        end else
-            outval <= bits_to_return;
+        outval <= return_high_bits ? bits_to_return[127:64] : bits_to_return[63:0];
         done <= 1;
         state <= Idle;
     end
