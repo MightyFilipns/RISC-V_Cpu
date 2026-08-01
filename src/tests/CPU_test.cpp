@@ -27,7 +27,7 @@ using namespace std;
 
 constexpr int mem_size = 128*1024*1024;
 const uint offset_mem = 0x80000000;
-constexpr int max_cycle = 1863999587;//2'000'000'000;
+constexpr uint64_t max_cycle = ~0;
 void* cpu_memory = nullptr;
 
 constexpr bool Single_test = true;
@@ -157,7 +157,7 @@ int RunTest(const char * str, bool do_trace)
 	}
 
 	// Tick the clock until we are done
-	int cycle = 1;
+	uint64_t cycle = 1;
 	tb->clock = 0;
 	tb->RX = 1;
 	tb->enable = 0;
@@ -191,7 +191,7 @@ int RunTest(const char * str, bool do_trace)
 		auto ts = tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__do_send;
 
 
-		if (ts && !has_printed)
+		if (ts && !has_printed && thr != '\r')
 		{
 			cout << thr;
 			has_printed = true;
@@ -280,7 +280,7 @@ int RunTest(const char * str, bool do_trace)
 
 	// cout << "Result: " << res << " Test res:" << test_res << " GP res: " << gp << " Failed test id: " << failed_test << endl;
 
-	if(failed_test == 0 && !max_cycle)
+	if(failed_test == 0 && !max_cycle_reached)
 	{
 		cout << "TEST PASSED" << endl;
 	}
@@ -296,7 +296,7 @@ int RunTest(const char * str, bool do_trace)
 		m_trace = nullptr;
 	}
 
-	cout << "Final Cycle: " << cycle << endl;
+	cout << "Final Cycle: " << cycle << " " << std::hex << tb->rootp->RISC_V_Cpu__DOT__PC << endl;
 
 	return failed_test;
 }

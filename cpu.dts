@@ -17,11 +17,6 @@
         #address-cells = <1>;
         #size-cells = <1>;
         ranges;
-
-        opensbi@200000 {
-            reg = <0x200000 0x085000>;
-            no-map;
-        };
     };
 
     cpus {
