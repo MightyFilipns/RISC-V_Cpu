@@ -77,6 +77,9 @@ localparam FFLAGS_ID = 'h001;
 `DEF_CSR_SHADOW(CYCLE, 'hC00)
 `DEF_CSR_SHADOW(INSTRET, 'hC02)
 
+`DEF_CSR_SHADOW(SIP, 'h144)
+`DEF_CSR_SHADOW(SIE, 'h104)
+
 // M mode CSRs
 `DEF_CSR(MISA, 'h301)
 `DEF_CSR(MVENDORID, 'hF11)
@@ -102,8 +105,8 @@ localparam FFLAGS_ID = 'h001;
 
 `DEF_CSR_SHADOW(SSTATUS, 'h100)
 `DEF_CSR(STVEC, 'h105)
-`DEF_CSR(SIP, 'h144)
-`DEF_CSR(SIE, 'h104)
+// `DEF_CSR(SIP, 'h144)
+// `DEF_CSR(SIE, 'h104)
 `DEF_CSR(SCOUNTEREN, 'h106)
 `DEF_CSR(SSCRATCH, 'h140)
 `DEF_CSR(SEPC, 'h141)
@@ -153,6 +156,26 @@ reg [5:0] interrupt_code;
 `define MTIE 7
 `define STIE 5
 
+function bit CanFireInterupt(bit[1:0] target_prvlg, bit[5:0] cause);
+
+    if (target_prvlg > current_privilege) begin
+        return MIE[cause];
+    end
+    if (target_prvlg == current_privilege) begin
+        if (current_privilege == `MACHINE && MSTATUS[`MIE] && MIE[cause]) begin
+            return 1;
+        end else
+        if (current_privilege == `SUPERVISOR && MSTATUS[`SIE] && MIE[cause]) begin
+            return 1;
+        end else begin
+            return 0;
+        end
+    end
+    if(target_prvlg < current_privilege)
+        return 0;
+
+endfunction
+
 always @(posedge clock) begin
     MCYCLE <= MCYCLE + 1;
     MTIME <= MTIME + 1;
@@ -162,18 +185,21 @@ always @(posedge clock) begin
     end
 
     if (MTIME > MTIMECMP) begin
-        // $display("Timer Interrupt");
         MIP[`MTIP] <= 1;
     end
-    if (MIP[`MTIP] && MSTATUS[`MIE] && MIE[`MTIE]) begin
-        interrupt_pending <= 1;
-        interrupt_code <= 7;
-        $display("Raising Interrupt");
+
+    if(MIP[`MTIP]) begin
+        if (CanFireInterupt(`MACHINE, 7)) begin
+            interrupt_pending <= 1;
+            interrupt_code <= 7;
+        end
     end
-    // TODO: check interrupt priority
-    if (MIP[`STIP] && MSTATUS[`SIE] && MIE[`STIE]) begin
-        interrupt_pending <= 1;
-        interrupt_code <= 5;
+
+    if (MIP[`STIP]) begin
+        if (CanFireInterupt(`SUPERVISOR, 5)) begin
+            interrupt_pending <= 1;
+            interrupt_code <= 5;
+        end
     end
     if (exe_interrupt & interrupt_pending) begin
         DoException(1, interrupt_code);
@@ -253,7 +279,7 @@ task static HandleSYSTEM_SPECIAL();
     `SRET: HandleSRET();
     `ECALL: HandleECALL();
     `EBREAK: DoException(0, 3);
-    `WFI: begin $display("WFI exiting"); $finish(); end
+    `WFI: begin $display("WFI exiting"); /*$finish();*/ end
     `SFENCE_VMA: begin end
     default: begin $display("Unhandled SYSTEM f12: %h at %h", f12, current_pc); end
     endcase
@@ -481,11 +507,16 @@ task static WriteMIP(input [63:0] inp);
     MIP[9] <= inp[9]; //S - ext
 endtask
 
-
 task static WriteToSIE(input [63:0] inp);
+    MIE[1] <= inp[1];
+    MIE[5] <= inp[5];
+    MIE[9] <= inp[9];
 endtask
 
 task static WriteToSIP(input [63:0] inp);
+    MIP[1] <= inp[1];
+    MIP[5] <= inp[5];
+    MIP[9] <= inp[9];
 endtask
 
 task static WriteToSCOUNTEREN(input [63:0] inp);
@@ -549,8 +580,8 @@ if(can_read) begin
     `RET_CSR(MIMPID)
 
     `RET_CSR(STVEC)
-    `RET_CSR(SIP)
-    `RET_CSR(SIE)
+    `RET_CSR_SHADOW(SIP, MIP) // TODO: zero M mode fields
+    `RET_CSR_SHADOW(SIE, MIE) // TODO: zero M mode fields
     `RET_CSR(SCOUNTEREN)
     `RET_CSR(SSCRATCH)
     `RET_CSR(SEPC)
@@ -562,10 +593,6 @@ if(can_read) begin
     `RET_CSR_SHADOW(TIME, MTIME)
     `RET_CSR_SHADOW(CYCLE, MCYCLE)
     `RET_CSR_SHADOW(INSTRET, MINSTRET)
-
-   /* // Temp
-    `RET_CSR(MTIME)
-    `RET_CSR(MTIMECMP)*/
 
     FFLAGS_ID: v <= {{59{1'b0}} ,FCSR[4:0]};
     FRM_ID: v <=  {{57{1'b0}}, FCSR[7:5], {4{1'b0}}};
@@ -620,8 +647,6 @@ task static SetupCSRs();
     MENVCFG <= 0;
     FCSR <= 0;
 
-    SIP <= 0;
-    SIE <= 0;
     SCOUNTEREN <= 0;
     SEPC <= 0;
     SENVCFG <= 0;
