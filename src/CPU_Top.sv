@@ -124,7 +124,7 @@ reg cmd_en;
 reg load_waiting = 0;
 
 reg data_transfered = 0;
-reg [23:0] data_cntr_reg = 0;
+reg [31:0] data_cntr_reg = 0;
 
 reg [127:0] data_temp = 0;
 
@@ -134,6 +134,7 @@ typedef enum bit[3:0]
     Len1,
     Len2,
     Len3,
+    Len4,
     DataTrans,
     Done
 } ram_data_state_e;
@@ -216,6 +217,10 @@ always_ff @(posedge controller_clock) begin
             end
             Len3: if (recv_data_ready) begin
                 data_cntr_reg[23:16] <= recv_data;
+                ram_data <= Len4;
+            end
+            Len4: if (recv_data_ready) begin
+                data_cntr_reg[31:24] <= recv_data;
                 ram_data <= DataTrans;
                 flush_cntr <= 16;
                 cmd <= `WRITE;
