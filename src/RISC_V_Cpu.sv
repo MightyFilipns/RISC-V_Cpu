@@ -1,4 +1,4 @@
-module RISC_V_Cpu(clock, do_load_o, do_store_o, DataSize, eff_addr, write_value, load_done_in, read_value_o, store_done_in, RX, TX, enable);
+module RISC_V_Cpu(clock, do_load_o, do_store_o, DataSize, eff_addr, write_value, load_done_in, read_value_o, store_done_in, RX, TX, enable, interrupt_enable);
 `include "Defines.v"
 input wire clock;
 
@@ -14,6 +14,7 @@ input wire store_done_in;
 input wire RX;
 output wire TX;
 input wire enable;
+input wire interrupt_enable;
 
 // CPU registers
 reg [`REGLEN : 0] registers[32];
@@ -247,7 +248,8 @@ CSR_Handler CSR_hndl(
     .mtimecmp_o(mtimecmp),
     .mtimecmp_new_val(mtimecmp_new_val),
     .write_mtimecmp(write_mtimecmp),
-    .reset_mod(enable)
+    .reset_mod(enable),
+    .interrupt_enable(interrupt_enable)
 );
 
 typedef enum bit[3:0]

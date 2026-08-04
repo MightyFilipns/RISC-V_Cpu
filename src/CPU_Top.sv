@@ -36,6 +36,7 @@ module CPU_top(
     input wire uart_enable,
 
     input wire debug_btn,
+    input wire debug_btn2,
 
     output wire tx_out,
     output wire recv_dbg,
@@ -62,6 +63,8 @@ assign tx_out = RX;
 assign recv_dbg = TX;
 assign recv_dbg2 = 0;
 
+reg interrupts_enabled = 0;
+
 RISC_V_Cpu cpu(
     .clock(controller_clock),
     .do_store_o(do_store),
@@ -74,7 +77,8 @@ RISC_V_Cpu cpu(
     .store_done_in(store_done),
     .RX(RX),
     .TX(TX),
-    .enable(cpu_enable_deb)
+    .enable(cpu_enable_deb),
+    .interrupt_enable(interrupts_enabled)
 );
 UART_read uart_data(
     .clock(controller_clock),
@@ -92,6 +96,7 @@ reg cntrl_reset = 0;
 reg [22:0] bounce_cntr = 5000000;
 
 reg dbg_btn_val = 0;
+reg interrupt_enable_btn = 1;
 
 reg [23:0] cntr2 = 10000000;
 
@@ -109,6 +114,7 @@ always_ff @(posedge main_clock) begin
         bounce_cntr <= 5000000;
         cntrl_reset <= uart_enable;
         dbg_btn_val <= debug_btn;
+        interrupt_enable_btn <= debug_btn2;
         cpu_enable_deb <= cpu_enable;
     end else begin
         bounce_cntr <= bounce_cntr - 1;
@@ -119,12 +125,12 @@ wire cmd_ready;
 `define READ 1
 `define WRITE 0
 reg [2:0] cmd;
-reg cmd_en;
+reg cmd_en = 0;
 
 reg load_waiting = 0;
 
 reg data_transfered = 0;
-reg [23:0] data_cntr_reg = 0;
+reg [31:0] data_cntr_reg = 0;
 
 reg [127:0] data_temp = 0;
 
@@ -134,6 +140,7 @@ typedef enum bit[3:0]
     Len1,
     Len2,
     Len3,
+    Len4,
     DataTrans,
     Done
 } ram_data_state_e;
@@ -141,7 +148,7 @@ typedef enum bit[3:0]
 ram_data_state_e ram_data = Waiting;
 
 assign ledout = ~(ram_data == Waiting);
-assign ledout2 = ~cpu_enable;
+assign ledout2 = ~interrupts_enabled;
 
 logic [15:0] temp_data_mask; 
 
@@ -156,7 +163,17 @@ always_comb begin
         default: temp_data_mask = '0;
     endcase
 end
+
+reg can_set_btn = 1;
+
 always_ff @(posedge controller_clock) begin
+    if (!interrupt_enable_btn && can_set_btn) begin
+        interrupts_enabled <= ~interrupts_enabled;
+        can_set_btn <= 0;
+    end else begin
+        can_set_btn <= 1;
+    end
+
     if(cmd_ready & init_calib_complete) begin
         if(do_store & wr_data_rdy & cool_down == 0) begin
             cmd <= `WRITE;
@@ -216,10 +233,14 @@ always_ff @(posedge controller_clock) begin
             end
             Len3: if (recv_data_ready) begin
                 data_cntr_reg[23:16] <= recv_data;
+                ram_data <= Len4;
+            end
+            Len4: if (recv_data_ready) begin
+                data_cntr_reg[31:24] <= recv_data;
                 ram_data <= DataTrans;
                 flush_cntr <= 16;
                 cmd <= `WRITE;
-                cmd_addr <= 26'hFF7F0;
+                cmd_addr <= 26'hFF7F8;
             end
             DataTrans: begin
                 if (data_cntr_reg == 0) begin
@@ -250,7 +271,6 @@ end
 
 
 reg [4:0] flush_cntr = 0;
-// reg data_trans_temp = 0;
 
 wire ddr_rst;
 wire init_calib_complete;

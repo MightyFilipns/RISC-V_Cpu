@@ -102,6 +102,8 @@ int RunTest(const char * str, bool do_trace)
 		m_trace->open("dump.vcd");
 	}
 
+	auto test_start = std::chrono::steady_clock::now();
+
 	memset(cpu_memory, 0, mem_size);
 
 	ELFIO::elfio reader;
@@ -167,11 +169,28 @@ int RunTest(const char * str, bool do_trace)
 	tb->enable = 1;
 	tb->clock = 0;
 
+	// Timer interrupts are disabled
+	tb->rootp->interrupt_enable = 0;
+
 	bool max_cycle_reached = false;
 	bool has_printed = false;
 	bool trapped = 0;
+	int max_dump = -1;
+
+	uint64_t old_pc = 0;
+	int pc_same = 0;
+	uint64_t disable_ints = 0;
 	while(!Verilated::gotFinish())
 	{
+		if (tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff8058cd78)
+		{
+			tb->rootp->interrupt_enable = 1;
+			disable_ints = cycle + 50;
+		}
+		if (cycle > disable_ints)
+		{
+			tb->rootp->interrupt_enable = 0;
+		}
 		// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
 		tb->eval();
 		uint32_t addr = tb->eff_addr;
@@ -179,9 +198,25 @@ int RunTest(const char * str, bool do_trace)
 		{
 			// addr -= offset_mem;
 		}
-/*
 
-		if(tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff8015040c && !trapped)
+		if(tb->rootp->RISC_V_Cpu__DOT__PC != old_pc) 
+		{
+			old_pc = tb->rootp->RISC_V_Cpu__DOT__PC;
+			pc_same = 0;
+		}
+		else
+		{
+			pc_same++;
+		}
+
+		if(pc_same >= 20'000)
+		{
+			cout << "PC stuck" << endl;
+			break;
+		}
+
+/*
+		if(tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff80000098 && !trapped)
 		{
 			trapped = true;
 			std::raise(SIGTRAP);
@@ -197,9 +232,10 @@ int RunTest(const char * str, bool do_trace)
 			has_printed = true;
 		}
 
-		if (do_trace && cycle > (1863999487 - 100'000))
+		if (do_trace && cycle > (6'078'569'062 - 100'000) && max_dump < 200'000)
 		{
 			m_trace->dump(cycle);
+			max_dump++;
 		}
 
 		if (has_printed && !ts)
@@ -297,6 +333,8 @@ int RunTest(const char * str, bool do_trace)
 	}
 
 	cout << "Final Cycle: " << cycle << " " << std::hex << tb->rootp->RISC_V_Cpu__DOT__PC << endl;
+
+	cout << "Time elapsed: " << std::chrono::duration_cast<std::chrono::duration<double, std::ratio<1>>>(std::chrono::steady_clock::now() - test_start).count() << endl;
 
 	return failed_test;
 }
