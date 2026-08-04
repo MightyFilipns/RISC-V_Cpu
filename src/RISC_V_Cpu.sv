@@ -318,6 +318,10 @@ always @(posedge clock) begin
                 state_va <= Idle_va;
                 state <= Fetch;
                 clear_illegal <= 1;
+                trans_done <= 0;
+                do_load_main <= 0;
+                do_store_main <= 0;
+                fetch_do_load <= 0; // Reset load
                 PC <= new_pc_mret;
             end
         end

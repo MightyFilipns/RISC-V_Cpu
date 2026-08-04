@@ -73,13 +73,18 @@ always @(posedge clock) begin
     if(clear_illegal) begin
         illegal_insn <= 0;
         DataSize <= 0;
+        do_load <= 0;
+        do_store <= 0;
+        state <= Idle;
+        atc_state <= Atomic_idle;
     end
-    else
-    unique case(state)
-        Idle: begin end
-        SetDataSize: HandleDataSize();
-        WaitForMem: WaitMem();
-    endcase
+    else begin
+        unique case(state)
+            Idle: begin end
+            SetDataSize: HandleDataSize();
+            WaitForMem: WaitMem();
+        endcase
+    end
 end
 
 typedef enum bit[2:0]
