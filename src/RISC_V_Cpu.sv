@@ -92,11 +92,12 @@ reg [63:0] eff_addr_phy = 0;
 wire do_load_va = mmu_do_load | fetch_do_load;
 wire [63:0] va_addr = fetch_do_load ? fetch_eff_addr : mmu_eff_addr;
 
-wire trans_active = !IS_BARE && current_mode != 3;
+wire trans_active = !IS_BARE && (current_mode != 3 || (MPRV && !fetch_do_load));
 //reg trans_active = 0;
 
 wire SUM;
 wire MXR;
+wire MPRV;
 
 reg trans_done;
 reg [7:0] main_data_size;
@@ -250,7 +251,8 @@ CSR_Handler CSR_hndl(
     .write_mtimecmp(write_mtimecmp),
     .reset_mod(enable),
     .interrupt_enable(interrupt_enable),
-    .trap_value(va_addr)
+    .trap_value(va_addr),
+    .MPRV(MPRV)
 );
 
 typedef enum bit[3:0]
@@ -573,9 +575,9 @@ function bit[5:0] GetAddrMisalignedErrorCode();
         return 0;
     else begin
         if (mmu_do_load) begin
-            return 6;
-        end else begin
             return 4;
+        end else begin
+            return 6;
         end
     end
 endfunction

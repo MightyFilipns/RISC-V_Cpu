@@ -1,5 +1,5 @@
 module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR, raise_exe, exe_code, interrupt_pending, exe_interrupt,
-mtime_o, mtimecmp_o, mtimecmp_new_val, write_mtimecmp, reset_mod, interrupt_enable, trap_value);
+mtime_o, mtimecmp_o, mtimecmp_new_val, write_mtimecmp, reset_mod, interrupt_enable, trap_value, MPRV);
 `include "Defines.v"
 input wire clock;
 input wire [63:0] val1;
@@ -20,6 +20,7 @@ output reg SATP_update;
 
 output wire SUM;
 output wire MXR;
+output wire MPRV;
 
 input wire raise_exe;
 input wire [5:0] exe_code;
@@ -47,10 +48,12 @@ wire[63:0] uimm = {{58{1'b0}}, current_insn[20:15]};
 wire[4:0] rs1 = current_insn[19:15];
 wire[4:0] rd = current_insn[11:7];
 
+`define MPRV 17
+
 assign SATP_o = SATP;
 assign SUM = MSTATUS[18];
 assign MXR = MSTATUS[19];
-
+assign MPRV = MSTATUS[`MPRV];
 
 `define DEF_CSR(name, ID) reg [`REGLEN:0] name; localparam name``_ID = ID;
 `define DEF_CSR_SHADOW(name, ID) localparam name``_ID = ID;
@@ -329,6 +332,8 @@ task automatic HandleSRET();
     MSTATUS[`SIE] <= MSTATUS[`SPIE];
     MSTATUS[`SPIE] <= 1;
 
+    MSTATUS[`MPRV] <= 0;
+
     new_pc <= SEPC;
     use_new_pc <= 1;
 endtask
@@ -340,6 +345,8 @@ task automatic HandleMRET();
     MSTATUS[`MPP] <= 0;
     MSTATUS[`MIE] <= MSTATUS[`MPIE];
     MSTATUS[`MPIE] <= 1;
+
+    MSTATUS[`MPRV] <= 0;
 
     new_pc <= MEPC;
     use_new_pc <= 1;
