@@ -1,5 +1,5 @@
 module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR, raise_exe, exe_code, interrupt_pending, exe_interrupt,
-mtime_o, mtimecmp_o, mtimecmp_new_val, write_mtimecmp, reset_mod, interrupt_enable);
+mtime_o, mtimecmp_o, mtimecmp_new_val, write_mtimecmp, reset_mod, interrupt_enable, trap_value);
 `include "Defines.v"
 input wire clock;
 input wire [63:0] val1;
@@ -23,6 +23,7 @@ output wire MXR;
 
 input wire raise_exe;
 input wire [5:0] exe_code;
+input wire [63:0] trap_value;
 
 output reg interrupt_pending;
 input wire exe_interrupt;
@@ -203,7 +204,7 @@ always @(posedge clock) begin
         end
     end
     if (exe_interrupt & interrupt_pending) begin
-        DoException(1, interrupt_code);
+        DoException(1, interrupt_code, 0);
         interrupt_pending <= 0;
     end
     if(done)
@@ -220,7 +221,7 @@ always @(posedge clock) begin
     if(reset) 
         state <= Reset;
     if (raise_exe)
-        DoException(0, exe_code);
+        DoException(0, exe_code, trap_value);
 
     case(state)
         Idle: begin end
@@ -279,7 +280,7 @@ task static HandleSYSTEM_SPECIAL();
     `MRET: HandleMRET();
     `SRET: HandleSRET();
     `ECALL: HandleECALL();
-    `EBREAK: DoException(0, 3);
+    `EBREAK: DoException(0, 3, 0);
     `WFI: begin $display("WFI exiting"); end
     `SFENCE_VMA: begin end
     default: begin $display("Unhandled SYSTEM f12: %h at %h", f12, current_pc); end
@@ -289,7 +290,7 @@ task static HandleSYSTEM_SPECIAL();
     done <= 1; // TODO: dont set when an exception was thrown
 endtask
 
-task automatic DoException(input interrupt, input [5:0] code);
+task automatic DoException(input interrupt, input [5:0] code, input [63:0] val);
     // TODO: handle vectored mode
     // TODO: write mtval/stval
     logic [63:0] cause = {{interrupt, {57{1'b0}}, code}};
@@ -297,6 +298,7 @@ task automatic DoException(input interrupt, input [5:0] code);
         WriteToSCAUSE(cause);
         new_pc <= STVEC;
         SEPC <= current_pc;
+        STVAL <= val;
         MSTATUS[`SIE] <= 0;
         MSTATUS[`SPIE] <= MSTATUS[`SIE];
         MSTATUS[`SPP] <= current_privilege[0];
@@ -309,6 +311,7 @@ task automatic DoException(input interrupt, input [5:0] code);
         MSTATUS[`MPIE] <= MSTATUS[`MIE];
         MSTATUS[`MPP] <= current_privilege;
         current_privilege <= `MACHINE;
+        MTVAL <= val;
     end
 
     use_new_pc <= 1;
@@ -316,7 +319,7 @@ endtask
 
 
 task automatic HandleECALL();
-    DoException(0, {4'b0000, current_privilege} | 6'b001000);
+    DoException(0, {4'b0000, current_privilege} | 6'b001000, 0);
 endtask 
 
 task automatic HandleSRET();
@@ -419,10 +422,10 @@ task static WriteCSR(input [63:0] inp);
         // MTIMECMP_ID: begin MTIMECMP <= inp; MIP[`MTIP] <= 0; end
 
         // TODO: MENVCFG for U mode
-        default: begin DoException(0, `ILL_INSN); $display("Unknown CSR WRITE index: %x", CSRi); end 
+        default: begin DoException(0, `ILL_INSN, 0); $display("Unknown CSR WRITE index: %x", CSRi); end 
         endcase
     end else begin
-        DoException(0, `ILL_INSN);
+        DoException(0, `ILL_INSN, 0);
         $display("NO WRITE CSR index: %x", CSRi);
     end
 endtask
@@ -600,10 +603,10 @@ if(can_read) begin
 
     SSTATUS_ID: v <=  {MSTATUS[63], {29{1'b0}}, MSTATUS[33:0]};
     // TODO: handle HW perf counters
-    default: begin DoException(0, `ILL_INSN); v <= 0; $display("Unknown CSR READ index: %x", CSRi);  end // throw some kind of exception or error???
+    default: begin DoException(0, `ILL_INSN, 0); v <= 0; $display("Unknown CSR READ index: %x", CSRi);  end // throw some kind of exception or error???
     endcase
 end else begin
-    DoException(0, `ILL_INSN);
+    DoException(0, `ILL_INSN, 0);
     v <=  0;
     $display("NO READ CSR index: %x, rpvlg: %h", CSRi, current_privilege);
     $finish();
@@ -651,6 +654,7 @@ task static SetupCSRs();
     SCOUNTEREN <= 0;
     SEPC <= 0;
     SENVCFG <= 0;
+    STVAL <= 0;
 endtask
 
 endmodule

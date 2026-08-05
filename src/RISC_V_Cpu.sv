@@ -249,7 +249,8 @@ CSR_Handler CSR_hndl(
     .mtimecmp_new_val(mtimecmp_new_val),
     .write_mtimecmp(write_mtimecmp),
     .reset_mod(enable),
-    .interrupt_enable(interrupt_enable)
+    .interrupt_enable(interrupt_enable),
+    .trap_value(va_addr)
 );
 
 typedef enum bit[3:0]
@@ -319,18 +320,24 @@ always @(posedge clock) begin
             if (use_new_mret_pc) begin
                 state_va <= Idle_va;
                 state <= Fetch;
+                PC <= new_pc_mret;
+            end
                 clear_illegal <= 1;
                 trans_done <= 0;
                 do_load_main <= 0;
                 do_store_main <= 0;
                 fetch_do_load <= 0; // Reset load
-                PC <= new_pc_mret;
-            end
         end
         Initial_va: begin
             trans_a <= trans_base;
             trans_lvl <= 2;
+            if(CheckAdrAligment())
             state_va <= St1_va;
+            else begin
+                state_va <= Error_st;
+                RaiseExe(GetAddrMisalignedErrorCode());
+                clear_illegal <= 1;
+            end
             VPN_p <= va_addr[38:30];
             PTE_valid <= 1;
             //$display("Translating VA: %h", va_addr);
@@ -415,7 +422,7 @@ always @(posedge clock) begin
                 PTE_valid <= 0;
                 //$display("Invalid PTE 1 %h", PTE_read);
                 state_va <= Error_st;
-                RaiseExe(state == Fetch ? 12 : 13);
+                RaiseExe(GetPageFaultErrorCode());
             end
         end
         Finalize_va: begin
@@ -426,7 +433,7 @@ always @(posedge clock) begin
                 //$display("TRANSDONE");
             end else begin
                 state_va <= Error_st;
-                RaiseExe(state == Fetch ? 12 : 13);
+                RaiseExe(GetPageFaultErrorCode());
             end
 
             eff_addr_phy[11:0] <= va_addr[11:0];
@@ -540,4 +547,36 @@ always @(posedge clock) begin
     endcase
 end
 
+function bit CheckAdrAligment();
+case (va_data_size)
+    8: return 1;
+    16: return ~va_addr[0];
+    32: return va_addr[1:0] == 0;
+    64: return va_addr[2:0] == 0;
+    default: return 0; // invalid Addr
+endcase
+endfunction
+
+function bit[5:0] GetPageFaultErrorCode();
+    if(state == Decode)
+        return 12;
+    else begin
+        if (mmu_do_load) begin
+            return 13;
+        end else begin
+            return 15;
+        end
+    end
+endfunction
+function bit[5:0] GetAddrMisalignedErrorCode();
+    if(state == Decode)
+        return 0;
+    else begin
+        if (mmu_do_load) begin
+            return 6;
+        end else begin
+            return 4;
+        end
+    end
+endfunction
 endmodule
