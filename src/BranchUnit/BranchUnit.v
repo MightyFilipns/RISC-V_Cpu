@@ -96,6 +96,7 @@ function bit ReturnShouldBranch();
     `BGEU: return !LessU || Equal;
     `BLT: return LessS;
     `BLTU: return LessU;
+    default: return 1'b0;
     endcase
 endfunction
 

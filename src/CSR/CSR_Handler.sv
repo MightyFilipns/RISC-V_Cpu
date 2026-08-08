@@ -97,7 +97,8 @@ localparam FFLAGS_ID = 'h001;
 `DEF_CSR(MIDELEG, 'h303)
 `DEF_CSR(MIP, 'h344)
 `DEF_CSR(MIE, 'h304)
-`DEF_CSR(MCYCLE, 'hB00)
+// `DEF_CSR(MCYCLE, 'hB00)
+`DEF_CSR_SHADOW(MCYCLE, 'hB00)
 `DEF_CSR(MINSTRET, 'hB02)
 `DEF_CSR(MCOUNTEREN, 'h306)
 `DEF_CSR(MCOUNTINHIBIT, 'h320)
@@ -183,14 +184,13 @@ function bit CanFireInterupt(bit[1:0] target_prvlg, bit[5:0] cause);
 endfunction
 
 always @(posedge clock) begin
-    MCYCLE <= MCYCLE + 1;
     MTIME <= MTIME + 1;
     if (write_mtimecmp) begin
         MTIMECMP <= mtimecmp_new_val;
         MIP[`MTIP] <= 0;
     end
 
-    if (MTIME > MTIMECMP && interrupt_enable) begin
+    if (MTIME > MTIMECMP) begin
         MIP[`MTIP] <= 1;
     end
 
@@ -226,6 +226,9 @@ always @(posedge clock) begin
         state <= Reset;
     if (raise_exe)
         DoException(0, exe_code, trap_value);
+
+    if(do_flush)
+        do_flush <= 0;
 
     case(state)
         Idle: begin end
@@ -580,7 +583,7 @@ if(can_read) begin
     `RET_CSR(MIDELEG)
     `RET_CSR(MIP)
     `RET_CSR(MIE)
-    `RET_CSR(MCYCLE)
+    `RET_CSR_SHADOW(MCYCLE, MTIME)
     `RET_CSR(MINSTRET)
     `RET_CSR(MCOUNTEREN)
     `RET_CSR(MCOUNTINHIBIT)
@@ -606,7 +609,7 @@ if(can_read) begin
     `RET_CSR(SATP)
 
     `RET_CSR_SHADOW(TIME, MTIME)
-    `RET_CSR_SHADOW(CYCLE, MCYCLE)
+    `RET_CSR_SHADOW(CYCLE, MTIME)
     `RET_CSR_SHADOW(INSTRET, MINSTRET)
 
     FFLAGS_ID: v <= {{59{1'b0}} ,FCSR[4:0]};
@@ -645,7 +648,6 @@ task static SetupCSRs();
     MVENDORID <= 0;
     MARCHID <= 0;
     MHARTID <= 0;
-    MCYCLE <= 0;
     MINSTRET <= 0;
     MIDELEG <= 0;
     MEDELEG <= 0;
