@@ -113,6 +113,7 @@ else
                 done <= 1;
             end
         end
+        default: begin $display("UNREACHABLE"); $finish(); end
     endcase
 end
 function void DecodeALU_func;
@@ -162,6 +163,7 @@ function void DecodeWideREG_REG();
     unique case(f7)
     `I_EXT: SetOP_I_EXT_wide(1);
     `M_EXT: SetOP_M_ext_wide();
+    default: begin $display("Unsupported f7 DecodeWideREG_REG"); $finish(); end // TODO: exception
     endcase
     //SetALU_params();
 
@@ -182,6 +184,7 @@ function void DecodeREG_REG;
     unique case(f7)
     `I_EXT: SetOP_I_EXT(1);
     `M_EXT: SetOP_M_ext();
+    default: begin $display("Unsupported f7 DecodeREG_REG"); $finish(); end // TODO: exception
     endcase
     //SetALU_params();
     alu_32 <= 0;
@@ -214,8 +217,7 @@ case(f3)
 endcase
 endfunction
 
-function void SetOP_I_EXT();
-input is_reg_reg;
+function void SetOP_I_EXT(input is_reg_reg);
     unique case(f3)
     `SLL: alu_op <= OpShiftLeft;
     `SRL_SRA: alu_op <= current_insn[30] ? OpShiftRightArthimetic : OpShiftRight;
@@ -245,12 +247,12 @@ endcase
 SetALU_params_M();
 endfunction
 
-function void SetOP_I_EXT_wide();
-input is_reg_reg;
+function void SetOP_I_EXT_wide(input is_reg_reg);
     unique case(f3)
     `SLL: alu_op <= OpShiftLeft;
     `SRL_SRA: alu_op <= current_insn[30] ? OpShiftRightArthimetic : OpShiftRight;
     `ADD_SUB: alu_op <= is_reg_reg ? (current_insn[30] ? OpSub : OpAdd) : OpAdd;
+    default: begin $display("Unsupported f3 SetOP_I_EXT_wide"); $finish(); end // TODO: exception
     endcase
     input_signed1 <= 0;
     input_signed2 <= 0;
@@ -264,6 +266,7 @@ unique case(f3)
     `DIVU: alu_op <= OpDiv;
     `REM: alu_op <= OpMod;
     `REMU: alu_op <= OpMod;
+    default: begin $display("Unsupported f3 SetOP_M_ext_wide"); $finish(); end // TODO: exception
 endcase
 SetALU_params_M();
 endfunction

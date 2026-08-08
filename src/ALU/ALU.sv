@@ -321,7 +321,7 @@ task automatic DIV_MOD(input do_mod);
                 quotient_temp[div_index] <= 1'b0;
                 remainder_temp <= {remainder_temp[((64*2)-2):0], 1'b0} + denominator_reg;
             end
-            div_index <= div_index - 1;
+            div_index <= div_index - 7'b1;
         end
         div_St3: begin
             if (remainder_temp < 0) begin

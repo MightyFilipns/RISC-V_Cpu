@@ -64,6 +64,11 @@ assign recv_dbg = TX;
 assign recv_dbg2 = 0;
 
 reg interrupts_enabled = 0;
+reg do_break_deb = 0;
+
+wire [7:0] recv_data;
+reg cpu_enable_deb = 0;
+reg cntrl_reset = 0;
 
 RISC_V_Cpu cpu(
     .clock(controller_clock),
@@ -88,11 +93,8 @@ UART_read uart_data(
     .recv_data_ready(recv_data_ready)
 );
 
-wire [7:0] recv_data;
-
 wire pll_lock;
 
-reg cntrl_reset = 0;
 reg [22:0] bounce_cntr = 5000000;
 
 reg dbg_btn_val = 0;
@@ -107,8 +109,6 @@ Gowin_rPLL main_pll(
     .clkin(clock) //input clkin
 );
 
-reg cpu_enable_deb = 0;
-
 always_ff @(posedge main_clock) begin
     if(bounce_cntr == 0) begin
         bounce_cntr <= 5000000;
@@ -117,7 +117,7 @@ always_ff @(posedge main_clock) begin
         interrupt_enable_btn <= debug_btn2;
         cpu_enable_deb <= cpu_enable;
     end else begin
-        bounce_cntr <= bounce_cntr - 1;
+        bounce_cntr <= bounce_cntr - 23'b1;
     end
 end
 
@@ -177,7 +177,7 @@ always_ff @(posedge controller_clock) begin
     if(cmd_ready & init_calib_complete) begin
         if(do_store & wr_data_rdy & cool_down == 0) begin
             cmd <= `WRITE;
-            cmd_addr <= eff_addr >> 1;
+            cmd_addr <= 27'(eff_addr >> 1);
             cmd_en <= 1;
             wr_data_en <= 1;
             wr_data_end <= 1;
@@ -189,7 +189,7 @@ always_ff @(posedge controller_clock) begin
             if(!load_waiting) begin
                 cmd <= `READ;
                 cmd_en <= 1;
-                cmd_addr <= eff_addr >> 1;
+                cmd_addr <= 27'(eff_addr >> 1);
                 load_waiting <= 1;
             end else if(rd_data_end) begin
                 load_waiting <= 0;
@@ -211,7 +211,7 @@ always_ff @(posedge controller_clock) begin
         end
 
         if (cool_down != 0) begin
-            cool_down <= cool_down - 1;
+            cool_down <= cool_down - 3'b1;
         end
 
         if ((!data_transfered) & recv_data_ready) begin
@@ -249,7 +249,7 @@ always_ff @(posedge controller_clock) begin
                     if (recv_data_ready) begin
                         data_cntr_reg <= data_cntr_reg - 1;
                         data_temp <= (data_temp >> 8) | (recv_data << 120);
-                        flush_cntr <= flush_cntr - 1;
+                        flush_cntr <= flush_cntr - 5'b1;
                     end
                 end
                 if (flush_cntr == 0) begin
@@ -264,6 +264,7 @@ always_ff @(posedge controller_clock) begin
                     wr_data_end <= 0;
                 end
             end
+            default: begin $display("UNREACHABLE"); $finish(); end
         endcase
     end
 end

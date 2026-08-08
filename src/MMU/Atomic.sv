@@ -139,6 +139,7 @@ write_to_rd <= 1;
     `AMOMAXU: write_value <= comp_val[1] ? v1 : v2;
     `AMOMIN: write_value <= comp_val[2] ? v1 : v2;
     `AMOMINU: write_value <= comp_val[3] ? v1 : v2;
+    default: begin end // TODO: exception 
     endcase
 
 endtask

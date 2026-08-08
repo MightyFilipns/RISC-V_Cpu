@@ -149,6 +149,15 @@ wire write_mtimecmp;
 reg load_done;
 reg store_done;
 
+wire do_tbl_flush;
+wire tlb_flushing;
+
+reg update_tlb = 0;
+wire tlb_hit;
+wire[63:0] tlb_out;
+reg [26:0] insn_tlb = 0;
+reg [43:0] ppn_tlb = 0;
+
 IOMMU iommu(
     .clock(clock),
     .do_load_in(do_load),
@@ -250,9 +259,25 @@ CSR_Handler CSR_hndl(
     .mtimecmp_new_val(mtimecmp_new_val),
     .write_mtimecmp(write_mtimecmp),
     .reset_mod(enable),
-    .interrupt_enable(interrupt_enable),
     .trap_value(va_addr),
-    .MPRV(MPRV)
+    .MPRV(MPRV),
+    .do_flush(do_tbl_flush)
+);
+
+TLB tlb
+(
+    .clock(clock),
+    .va(va_addr),
+    .phys_addr(tlb_out),
+    .hit(tlb_hit),
+    .reset(submodule_reset),
+    .fetch(fetch_do_load),
+    .store(mmu_do_store),
+    .load(mmu_do_load),
+    .write(update_tlb),
+    .write_ppn(ppn_tlb),
+    .flush(do_tbl_flush),
+    .flushing(tlb_flushing)
 );
 
 typedef enum bit[3:0]
@@ -297,8 +322,6 @@ task automatic RaiseExe(input logic [5:0] code);
     exe_code <= code;
 endtask
 
-
-
 always @(posedge clock) begin
     if (do_store_main) begin
         do_store_main <= 0;
@@ -309,6 +332,7 @@ always @(posedge clock) begin
     if(SATP_update)
         IS_BARE <= SATP[63:60] == 0;
     old_do_trans <= do_trans;
+    update_tlb <= 0;
     if(do_trans && state_va == Idle_va && trans_active && (!trans_done || new_trans)) begin
         state_va <= Initial_va;
         trans_done <= 0;
@@ -345,6 +369,14 @@ always @(posedge clock) begin
             //$display("Translating VA: %h", va_addr);
         end
         St1_va: begin
+            if (tlb_hit) begin
+                trans_done <= 1;
+                state_va <= Idle_va;
+                main_data_size <= va_data_size;
+                do_store_main <= mmu_do_store;
+                do_load_main <= do_load_va;
+                eff_addr_phy <= tlb_out;
+            end else begin
             // TODO: check if va_addr is valid
             //$display("READING AT: %h, ta %h, vpn: %h", {8'b0, trans_a + {{44{1'b0}}, VPN_p, 3'b000}}, trans_a, VPN_p);
             eff_addr_phy <= {8'b0, trans_a + {{44{1'b0}}, VPN_p, 3'b000}};
@@ -352,6 +384,7 @@ always @(posedge clock) begin
             do_load_main <= 1;
             // PMA PMP check
             state_va <= St2_va;
+            end
         end
         St2_va: begin
             if (load_done) begin
@@ -417,7 +450,7 @@ always @(posedge clock) begin
                 end else begin
                     VPN_p <= va_addr[20:12];
                 end
-                trans_lvl <= trans_lvl - 1;
+                trans_lvl <= trans_lvl - 2'b1;
                 trans_a <= {PTE_read[53:10], {12{1'b0}}};
                 //$display("Translating addr 1");
             end else begin
@@ -444,24 +477,28 @@ always @(posedge clock) begin
             if (trans_lvl == 1) begin
                 eff_addr_phy[20:12] <= va_addr[20:12];
                 eff_addr_phy[55:21] <= PTE_read[53:19];
+
+                ppn_tlb[8:0] <= va_addr[20:12];
+                ppn_tlb[43:9] <= PTE_read[53:19];
             end else begin
                 eff_addr_phy[55:12] <= PTE_read[53:10];
+                ppn_tlb <= PTE_read[53:10];
             end
 
             eff_addr_phy[63:56] <= 0;
             main_data_size <= va_data_size;
 
             trans_done <= 1;
+
+            update_tlb <= 1;
         end
+        default: begin $display("UNREACHABLE"); $finish(); end
     endcase
 
 
     unique case(state)
     Fetch: begin
         clear_illegal <= 0;
-        if(enable) begin
-            fetch_do_load <= 1;
-        end
         fetch_data_size <= 32;
 
         if (exe_interrupt) begin
@@ -471,8 +508,9 @@ always @(posedge clock) begin
             fetch_eff_addr <= PC;
 
             // Hack for interrupt to go to proper PC
-        if ((!(clear_illegal & exe_interrupt)) & enable) begin
+        if ((!(clear_illegal & exe_interrupt)) & enable & !tlb_flushing) begin
             state <= Decode;
+            fetch_do_load <= 1;
         end
     end
     Decode: begin
@@ -546,6 +584,7 @@ always @(posedge clock) begin
             exe_interrupt <= 1;
         end
     end
+    default: begin $display("UNREACHABLE"); $finish(); end
     endcase
 end
 

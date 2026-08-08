@@ -1,5 +1,5 @@
 module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR, raise_exe, exe_code, interrupt_pending, exe_interrupt,
-mtime_o, mtimecmp_o, mtimecmp_new_val, write_mtimecmp, reset_mod, interrupt_enable, trap_value, MPRV);
+mtime_o, mtimecmp_o, mtimecmp_new_val, write_mtimecmp, reset_mod, trap_value, MPRV, do_flush);
 `include "Defines.v"
 input wire clock;
 input wire [63:0] val1;
@@ -36,7 +36,7 @@ input wire [63:0] mtimecmp_new_val;
 input wire write_mtimecmp;
 input wire reset_mod;
 
-input wire interrupt_enable;
+output reg do_flush;
 `define ILL_INSN 2
 
 assign mtime_o = MTIME;
@@ -179,6 +179,7 @@ function bit CanFireInterupt(bit[1:0] target_prvlg, bit[5:0] cause);
     if(target_prvlg < current_privilege)
         return 0;
 
+    return 0;
 endfunction
 
 always @(posedge clock) begin
@@ -273,6 +274,7 @@ task automatic HandleCSR();
     `CSRRWI: HandleCSRRWI();
     `CSRRCI: HandleCSRRCI();
     `CSRRSI: HandleCSRRSI();
+    default: begin $display("Unsupported f3 HandleCSR"); $finish(); end // TODO: exception
     endcase
     done <= 1;
     state <= Idle;
@@ -284,8 +286,8 @@ task static HandleSYSTEM_SPECIAL();
     `SRET: HandleSRET();
     `ECALL: HandleECALL();
     `EBREAK: DoException(0, 3, 0);
-    `WFI: begin $display("WFI exiting"); end
-    `SFENCE_VMA: begin end
+    `WFI: begin /*$display("WFI exiting");*/ end
+    `SFENCE_VMA: HandleSFENCE();
     default: begin $display("Unhandled SYSTEM f12: %h at %h", f12, current_pc); end
     endcase
 
@@ -320,6 +322,9 @@ task automatic DoException(input interrupt, input [5:0] code, input [63:0] val);
     use_new_pc <= 1;
 endtask
 
+task automatic HandleSFENCE();
+    do_flush <= 1;
+endtask
 
 task automatic HandleECALL();
     DoException(0, {4'b0000, current_privilege} | 6'b001000, 0);
@@ -443,7 +448,6 @@ task static WriteToMENVCFG(input [63:0] inp);
 endtask
 task static WriteToMIDELEG(input [63:0] inp); MIDELEG <= inp; endtask
 task static WriteToMEDELEG(input [63:0] inp); MEDELEG <= inp; endtask
-task static WriteToMCYCLE(input [63:0] inp); MCYCLE <= inp; endtask
 task static WriteToMINSTRET(input [63:0] inp); MINSTRET <= inp; endtask
 task static WriteToMCOUNTEREN(input [63:0] inp); MCOUNTEREN <= inp; endtask
 task static WriteToMCOUNTINHIBIT(input [63:0] inp); MCOUNTINHIBIT <= inp; endtask

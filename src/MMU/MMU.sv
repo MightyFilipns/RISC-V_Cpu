@@ -83,6 +83,7 @@ always @(posedge clock) begin
             Idle: begin end
             SetDataSize: HandleDataSize();
             WaitForMem: WaitMem();
+            default: begin $display("UNREACHABLE"); $finish(); end
         endcase
     end
 end
@@ -136,6 +137,7 @@ task WaitMem();
             end
         end
         Atomic_idle: begin end
+        default: begin $display("UNREACHABLE"); $finish(); end
     endcase
 
     // TODO: add store_done
@@ -155,6 +157,7 @@ function void HandleLoadFinish();
         `LBU: out_val <= read_value & 'h000000FF;
         `LHU: out_val <= read_value & 'h0000FFFF;
         `LWU: out_val <= read_value & 64'hFFFFFFFF;
+        default: begin end // TODO: exception
     endcase
     done <= 1;
     state <= Idle;
@@ -189,7 +192,7 @@ function void HandleLoad();
     `LW: DataSize <= 32;
     `LWU: DataSize <= 32;
     `LD: DataSize <= 64;
-    // default: begin $display("Invalid funct3"); DataSize <= 69; end
+    default: begin $display("Invalid funct3"); DataSize <= 0; do_load <= 0; end // TODO: exception
     endcase
     write_to_rd <= 1;
 endfunction
@@ -201,7 +204,7 @@ function void HandleStore();
     `SH: DataSize <= 16;
     `SW: DataSize <= 32;
     `SD: DataSize <= 64;
-    // default: begin $display("Invalid funct3"); DataSize <= 69; end
+    default: begin $display("Invalid funct3"); DataSize <= 0; do_load <= 0; end // TODO: exception
     endcase
     write_value <= rs2_v;
     do_store <= 1;

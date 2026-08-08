@@ -277,6 +277,7 @@ always_ff @(posedge clock) begin
                             store_done_out <= 1;
                         end
                     end
+                    default: begin $display("Illegal UART memory access"); end
                 endcase
             end
             default: begin
