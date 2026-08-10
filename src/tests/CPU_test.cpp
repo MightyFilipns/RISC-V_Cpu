@@ -169,8 +169,6 @@ int RunTest(const char * str, bool do_trace)
 	tb->enable = 1;
 	tb->clock = 0;
 
-	// Timer interrupts are disabled
-	tb->rootp->interrupt_enable = 0;
 
 	bool max_cycle_reached = false;
 	bool has_printed = false;
@@ -182,15 +180,6 @@ int RunTest(const char * str, bool do_trace)
 	uint64_t disable_ints = 0;
 	while(!Verilated::gotFinish())
 	{
-		if (tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff8058cd78)
-		{
-			tb->rootp->interrupt_enable = 1;
-			disable_ints = cycle + 50;
-		}
-		if (cycle > disable_ints)
-		{
-			tb->rootp->interrupt_enable = 0;
-		}
 		// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
 		tb->eval();
 		uint32_t addr = tb->eff_addr;
@@ -216,7 +205,7 @@ int RunTest(const char * str, bool do_trace)
 		}
 
 /*
-		if(tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff80000098 && !trapped)
+		if(tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff800016e4 && !trapped)
 		{
 			trapped = true;
 			std::raise(SIGTRAP);
@@ -235,12 +224,29 @@ int RunTest(const char * str, bool do_trace)
 			has_printed = true;
 		}
 
-		if (do_trace && cycle > (6'078'569'062 - 100'000) && max_dump < 200'000)
+
+/*
+		if (tb->rootp->RISC_V_Cpu__DOT__PC == 0x0000002ae782d9a0 || tb->rootp->RISC_V_Cpu__DOT__PC == 0x0000003fa1f181cc)
+		{
+			cout << "BREAK at:" << std::hex << tb->rootp->RISC_V_Cpu__DOT__PC << std::dec << endl;
+			break;
+		}
+*/
+/*
+		if(tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff802c70a4 && max_dump == -1)
+		{
+			max_dump = 0;
+		}
+*/
+
+		// (3'881'174'603 - 150'000)
+		/*
+		if (do_trace && cycle > (3'321'193'261 - 200'000) && max_dump >= 0 && max_dump < 250'000 && tb->rootp->RISC_V_Cpu__DOT__current_mode == 0 && tb->rootp->RISC_V_Cpu__DOT__CSR_hndl__DOT__SATP == 0x8001B00000001693)
 		{
 			m_trace->dump(cycle);
 			max_dump++;
 		}
-
+*/
 		if (has_printed && !ts)
 			has_printed = false;
 
@@ -269,11 +275,6 @@ int RunTest(const char * str, bool do_trace)
 					// default: cout << endl << "Data Size: " << to_string(tb->DataSize) << endl; m_trace->dump(cycle); m_trace->flush(); assert(0);
 				}
 				tb->load_done_in = true;
-				if(addr > 0x5000 && last_addr != addr && false)
-				{
-					cout << "ACCESSED LOAD " << std::hex << addr << endl;
-					last_addr = addr;
-				}
 			}
 			if (tb->do_store_o)
 			{
@@ -287,22 +288,17 @@ int RunTest(const char * str, bool do_trace)
 					// default: cout << endl << "Data Size: " << tb->DataSize << endl; m_trace->dump(cycle); m_trace->flush(); assert(0);
 				}
 				tb->store_done_in = true;
-				if(addr > 0x5000 && last_addr != addr && false)
-				{
-					cout << "ACCESSED STORE " << std::hex << addr << " " << tb->write_value << endl;
-					last_addr = addr;
-				}
 			}
 		}
 
 		cycle++;
 		tb->clock = tb->clock == 0 ? 1 : 0;
-
+/*
 		if (addr == to_host_addr || addr == to_host_addr + 0x40)
 		{
 			// cout << "Reached end" << endl;
 			break;
-		}
+		}*/
         if(cycle == max_cycle)
         {
         	cout << "Max cycle count exceeded. Exiting " << endl;
