@@ -1,0 +1,27 @@
+<?xml version="1" encoding="UTF-8"?>
+<!DOCTYPE gowin-fpga-project>
+<Project>
+    <Template>FPGA</Template>
+    <Version>5</Version>
+    <Device name="GW2A-18C" pn="GW2A-LV18PG256C8/I7">gw2a18c-011</Device>
+    <FileList>
+        <File path="src/ALU/ALU.sv" type="file.verilog" enable="1"/>
+        <File path="src/ALU/ALU_handler.sv" type="file.verilog" enable="1"/>
+        <File path="src/BranchUnit/BranchUnit.v" type="file.verilog" enable="1"/>
+        <File path="src/CPU_Top.sv" type="file.verilog" enable="1"/>
+        <File path="src/CSR/CSR_Handler.sv" type="file.verilog" enable="1"/>
+        <File path="src/MMU/Atomic.sv" type="file.verilog" enable="1"/>
+        <File path="src/MMU/IOMMU.sv" type="file.verilog" enable="1"/>
+        <File path="src/MMU/MMU.sv" type="file.verilog" enable="1"/>
+        <File path="src/MMU/TLB.sv" type="file.verilog" enable="1"/>
+        <File path="src/MMU/UART.sv" type="file.verilog" enable="1"/>
+        <File path="src/RISC_V_Cpu.sv" type="file.verilog" enable="1"/>
+        <File path="src/UART_read.sv" type="file.verilog" enable="1"/>
+        <File path="src/ddr3_memory_interface/ddr3_memory_interface.v" type="file.verilog" enable="1"/>
+        <File path="src/gowin_rpll/gowin_rpll.v" type="file.verilog" enable="1"/>
+        <File path="src/gowin_sp/gowin_sp.v" type="file.verilog" enable="1"/>
+        <File path="src/physical.cst" type="file.cst" enable="1"/>
+        <File path="src/RISC-V_cpu.sdc" type="file.sdc" enable="1"/>
+        <File path="src/RISC-V_cpu.rao" type="file.gao" enable="1"/>
+    </FileList>
+</Project>
