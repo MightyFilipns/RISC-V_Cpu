@@ -17,9 +17,9 @@ wire [63:0] i_imm = { {52{current_insn[31]}}, current_insn[31:20]};
 wire [63:0] b_imm = { {52{current_insn[31]}}, current_insn[7], current_insn[30:25], current_insn[11:8], 1'b0 };
 wire [63:0] j_imm = { {44{current_insn[31]}}, current_insn[19:12], current_insn[20], current_insn[30:21], 1'b0};
 
-reg LessU = 0;// reg1 < reg2;
-reg LessS = 0;//$signed(reg1) < $signed(reg2);
-reg Equal = 0;//reg1 == reg2;
+reg LessU = 0;
+reg LessS = 0;
+reg Equal = 0;
 
 wire [63:0] Pc_next = PC + 4;
 
@@ -79,13 +79,8 @@ function void HandleJAL();
     done <= 1;
 endfunction
 
-//reg calc_return = 0;
-//reg calc_res = 0;
-
 function void HandleBranchInsn();
     state <= DoCompare;
-    //calc_res <= ReturnShouldBranch();
-    //calc_return <= 1;
 endfunction
 
 function bit ReturnShouldBranch();
@@ -96,7 +91,7 @@ function bit ReturnShouldBranch();
     `BGEU: return !LessU || Equal;
     `BLT: return LessS;
     `BLTU: return LessU;
-    default: return 1'b0;
+    default: return 1'bX;
     endcase
 endfunction
 

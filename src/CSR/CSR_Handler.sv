@@ -442,7 +442,6 @@ task static WriteCSR(input [63:0] inp);
         `WRT_CSR(MENVCFG)
         `WRT_CSR(STIMECMP)
 
-        // TODO: MENVCFG for U mode
         default: begin DoException(0, `ILL_INSN, 0); $display("Unknown CSR WRITE index: %x", CSRi); end 
         endcase
     end else begin

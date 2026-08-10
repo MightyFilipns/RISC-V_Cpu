@@ -115,16 +115,6 @@ reg [5:0] exe_code;
 wire interrupt_pending;
 reg exe_interrupt;
 
-/*
-`ifndef SYNTHESIS
-initial registers[2] = 2500;  // Stack pointer
-initial registers[1] = 1500;  // Return pointer
-//initial registers[10] = 5;  // First func argument  b
-//initial registers[11] = 6;  // Second func argument f
-initial PC = 64'h80001000;
-`endif
-*/
-
 typedef enum bit[3:0]
 {
     Fetch,
@@ -157,6 +147,12 @@ wire[63:0] tlb_out;
 reg [26:0] insn_tlb = 0;
 reg [43:0] ppn_tlb = 0;
 
+wire U_p = PTE_read[4];
+wire EXE_p = PTE_read[3];
+wire WRITE_p = PTE_read[2];
+wire READ_p = PTE_read[1];
+wire VALID_p = PTE_read[0];
+
 IOMMU iommu(
     .clock(clock),
     .do_load_in(do_load),
@@ -177,8 +173,7 @@ IOMMU iommu(
     .store_done_out(store_done),
     .RX(RX),
     .TX(TX),
-    .reset(enable),
-    .do_break(do_break)
+    .reset(enable)
 );
 
 MMU mmu(
@@ -304,12 +299,6 @@ reg [55:0] trans_a = 0;
 
 wire [63:0] PTE_read = read_value;
 
-wire U_p = PTE_read[4];
-wire EXE_p = PTE_read[3];
-wire WRITE_p = PTE_read[2];
-wire READ_p = PTE_read[1];
-wire VALID_p = PTE_read[0];
-
 reg PTE_valid = 0;
 
 reg [20:12] VPN_p;
@@ -360,7 +349,7 @@ always @(posedge clock) begin
         Initial_va: begin
             trans_a <= trans_base;
             trans_lvl <= 2;
-            if(CheckAdrAligment() || 1) // disabled for sim 
+            if(CheckAdrAligment())
                 state_va <= St1_va;
             else begin
                 state_va <= Error_st;
@@ -369,7 +358,6 @@ always @(posedge clock) begin
             end
             VPN_p <= va_addr[38:30];
             PTE_valid <= 1;
-            //$display("Translating VA: %h", va_addr);
         end
         St1_va: begin
             if (tlb_hit) begin
@@ -381,7 +369,6 @@ always @(posedge clock) begin
                 eff_addr_phy <= tlb_out;
             end else begin
                 // TODO: check if va_addr is valid
-                //$display("READING AT: %h, ta %h, vpn: %h", {8'b0, trans_a + {{44{1'b0}}, VPN_p, 3'b000}}, trans_a, VPN_p);
                 eff_addr_phy <= {8'b0, trans_a + {{44{1'b0}}, VPN_p, 3'b000}};
                 main_data_size <= 64;
                 do_load_main <= 1;
@@ -397,41 +384,31 @@ always @(posedge clock) begin
             end
         end
         St3_va: begin
-            //$display("Checking PTE %h", PTE_read);
-            // TODO: check valid
             if (!VALID_p) begin
                 PTE_valid <= 0;
-                //$display("ERR1");
             end
             if (PTE_read[63] || |PTE_read[62:61] || |PTE_read[60:54]) begin
-                // TODO: page fault
                 PTE_valid <= 0;
-                //$display("ERR2");
             end
             if (!VALID_p || (WRITE_p && !READ_p)) begin
-                // TODO: invalid PTE page fault
                 PTE_valid <= 0;
-                //$display("ERR3");
             end
             if (READ_p || EXE_p) begin
                 // update A and D bits
                 // LEAF pte
                 state_va <= Finalize_va;
                 if (trans_lvl > 0) begin
-                    //$display("SUPERPAGE LEAF");
                     // TODO: Check for misaligned superpages
                 end
                 unique case(current_mode)
                     `USER: begin
                         if (!U_p) begin
                             PTE_valid <= 0;
-                            //$display("ERR4");
                         end
                     end
                     `SUPERVISOR: begin
                         if (U_p && !SUM) begin
                             PTE_valid <= 0;
-                            //$display("ERR5");
                         end
                     end
                     `HYPERVISOR: begin end // Unimplemented
@@ -454,10 +431,8 @@ always @(posedge clock) begin
                 end
                 trans_lvl <= trans_lvl - 2'b1;
                 trans_a <= {PTE_read[53:10], {12{1'b0}}};
-                //$display("Translating addr 1");
             end else begin
                 PTE_valid <= 0;
-                //$display("Invalid PTE 1 %h", PTE_read);
                 state_va <= Error_st;
                 RaiseExe(GetPageFaultErrorCode());
             end
@@ -475,7 +450,7 @@ always @(posedge clock) begin
 
             eff_addr_phy[11:0] <= va_addr[11:0];
 
-            // TODO: superpages
+            // TODO: gigapages
             if (trans_lvl == 1) begin
                 eff_addr_phy[20:12] <= va_addr[20:12];
                 eff_addr_phy[55:21] <= PTE_read[53:19];

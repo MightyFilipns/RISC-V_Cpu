@@ -1,13 +1,6 @@
 package Atomic;
 `include "Defines.v"
 
-
-/*
-task automatic PreCalc(input [2:0] func3, input [`REGLEN : 0] rs2_v);
-
-endtask*/
-
-
 task automatic HandleAtomic(
     input [2:0] func3,
     ref reg [7:0] DataSize,

@@ -140,7 +140,6 @@ task WaitMem();
         default: begin $display("UNREACHABLE"); $finish(); end
     endcase
 
-    // TODO: add store_done
     if ((do_store && store_done) || FailedSC) begin
         done <= 1;
         state <= Idle;

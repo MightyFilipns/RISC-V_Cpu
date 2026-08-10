@@ -40,8 +40,6 @@ always_ff @(posedge clock) begin
         in_flush <= 0;
     end
 
-    hit <= 0;
-
     hit <= (TAG == VA_TAG &&
                 `IMPLICATE(load, TLB_R) &&
                 `IMPLICATE(store, TLB_W) &&
@@ -85,7 +83,7 @@ SPX9 #(.READ_MODE(1'b0), .WRITE_MODE(2'b00), .BIT_WIDTH(36), .BLK_SEL(3'b000), .
     .WRE(wre),
     .BLKSEL(3'b000),
     .AD(AD),
-    .DI(in_flush ? 0 : din[35:0])
+    .DI(in_flush ? 36'b0 : din[35:0])
 );
 
 endmodule

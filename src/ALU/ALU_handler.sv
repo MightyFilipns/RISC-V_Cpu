@@ -24,8 +24,8 @@ reg IsInp2Const = 0;
 reg [63:0] inp2_const = 0;
 wire [63:0] U_imm = {{32{current_insn[31]}}, current_insn[31:12], {12{1'b0}}};
 
-reg [63:0] alu_input2 = 0;//IsInp2Const ? inp2_const : reg2;
-reg [63:0] alu_input1 = 0;//op_code == `LUI ||  op_code == `AUIPC ? U_imm : reg1;
+reg [63:0] alu_input2 = 0;
+reg [63:0] alu_input1 = 0;
 
 reg input_signed1 = 0;
 reg input_signed2 = 0;
@@ -165,7 +165,6 @@ function void DecodeWideREG_REG();
     `M_EXT: SetOP_M_ext_wide();
     default: begin $display("Unsupported f7 DecodeWideREG_REG"); $finish(); end // TODO: exception
     endcase
-    //SetALU_params();
 
     alu_32 <= 1;
     IsInp2Const <= 0;
@@ -173,7 +172,6 @@ endfunction
 
 function void DecodeWideREG_IMM;
     SetOP_I_EXT_wide(0);
-    //SetALU_params();
     alu_32 <= 1;
     IsInp2Const <= 1;
     inp2_const <= GetWideREG_IMM_const();
@@ -186,14 +184,12 @@ function void DecodeREG_REG;
     `M_EXT: SetOP_M_ext();
     default: begin $display("Unsupported f7 DecodeREG_REG"); $finish(); end // TODO: exception
     endcase
-    //SetALU_params();
     alu_32 <= 0;
     IsInp2Const <= 0;
 endfunction
 
 function void DecodeREG_IMM;
     SetOP_I_EXT(0);
-    //SetALU_params();
     alu_32 <= 0;
     IsInp2Const <= 1;
     inp2_const <= GetREG_IMM_const();

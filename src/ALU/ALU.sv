@@ -64,8 +64,8 @@ reg cond2 = 0;
 reg [63:0] alt_val1 = 0;
 reg [63:0] alt_val2 = 0;
 
-reg [63:0] sh_inp1 = 0;//return_32bit ? {{32{1'b0}}, unsigned_val1[31:0]} : unsigned_val1;
-reg [5:0] sh_amt = 0;//return_32bit ? {1'b0, unsigned_val2[4:0]} : unsigned_val2[5:0];
+reg [63:0] sh_inp1 = 0;
+reg [5:0] sh_amt = 0;
 
 always @(posedge clk) begin
     if(done)
@@ -207,17 +207,7 @@ task automatic MUL();
         default: begin end
     endcase
 endtask
-/*
-// TODO: properly check for signed overflow
-function automatic [63:0] MOD();
-    if(unsigned_val2[63:0] == 0)
-        return unsigned_val1[63:0];
-    else if(unsigned_val1[63] == 1 && unsigned_val1[62:0] == 0 && &unsigned_val2[63:0] == 1 && val1_signed)
-        return 0;
-    else
-        return 0; //$unsigned(unsigned_val1[63:0]) % $unsigned(unsigned_val2[63:0]);
-endfunction
-*/
+
 typedef enum bit[2 : 0]
 {
     Idle_div,

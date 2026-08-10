@@ -83,7 +83,7 @@ RISC_V_Cpu cpu(
     .store_done_in(store_done),
     .RX(RX),
     .TX(TX),
-    .enable(cpu_enable_deb),
+    .enable(cpu_enable_deb)
 );
 UART_read uart_data(
     .clock(controller_clock),
