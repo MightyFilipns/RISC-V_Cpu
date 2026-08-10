@@ -13,7 +13,11 @@ module TLB(
     input wire [43:0] write_ppn,
 
     input wire flush,
-    output wire flushing
+    output wire flushing,
+
+    input wire write_p,
+    input wire read_p,
+    input wire exe_p
 );
 
 assign phys_addr = {8'd0, 29'd0, phy_addr_int};
@@ -68,9 +72,9 @@ wire [35:0] din;
 
 assign din[17:0] = VA_TAG;
 assign din[32:18] = write_ppn[14:0];
-assign din[33] = fetch;
-assign din[34] = load;
-assign din[35] = store;
+assign din[33] = exe_p;
+assign din[34] = read_p;
+assign din[35] = write_p;
 
 SPX9 #(.READ_MODE(1'b0), .WRITE_MODE(2'b00), .BIT_WIDTH(36), .BLK_SEL(3'b000), .RESET_MODE("SYNC") ) spx9_inst_0 (
     .DO(dout[35:0]),

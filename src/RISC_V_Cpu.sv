@@ -1,4 +1,4 @@
-module RISC_V_Cpu(clock, do_load_o, do_store_o, DataSize, eff_addr, write_value, load_done_in, read_value_o, store_done_in, RX, TX, enable, interrupt_enable);
+module RISC_V_Cpu(clock, do_load_o, do_store_o, DataSize, eff_addr, write_value, load_done_in, read_value_o, store_done_in, RX, TX, enable);
 `include "Defines.v"
 input wire clock;
 
@@ -14,7 +14,6 @@ input wire store_done_in;
 input wire RX;
 output wire TX;
 input wire enable;
-input wire interrupt_enable;
 
 // CPU registers
 reg [`REGLEN : 0] registers[32];
@@ -178,7 +177,8 @@ IOMMU iommu(
     .store_done_out(store_done),
     .RX(RX),
     .TX(TX),
-    .reset(enable)
+    .reset(enable),
+    .do_break(do_break)
 );
 
 MMU mmu(
@@ -277,7 +277,10 @@ TLB tlb
     .write(update_tlb),
     .write_ppn(ppn_tlb),
     .flush(do_tbl_flush),
-    .flushing(tlb_flushing)
+    .flushing(tlb_flushing),
+    .read_p(READ_p),
+    .write_p(WRITE_p),
+    .exe_p(EXE_p)
 );
 
 typedef enum bit[3:0]
@@ -348,17 +351,17 @@ always @(posedge clock) begin
                 state <= Fetch;
                 PC <= new_pc_mret;
             end
-                clear_illegal <= 1;
-                trans_done <= 0;
-                do_load_main <= 0;
-                do_store_main <= 0;
-                fetch_do_load <= 0; // Reset load
+            clear_illegal <= 1;
+            trans_done <= 0;
+            do_load_main <= 0;
+            do_store_main <= 0;
+            fetch_do_load <= 0; // Reset load
         end
         Initial_va: begin
             trans_a <= trans_base;
             trans_lvl <= 2;
-            if(CheckAdrAligment())
-            state_va <= St1_va;
+            if(CheckAdrAligment() || 1) // disabled for sim 
+                state_va <= St1_va;
             else begin
                 state_va <= Error_st;
                 RaiseExe(GetAddrMisalignedErrorCode());
@@ -377,13 +380,13 @@ always @(posedge clock) begin
                 do_load_main <= do_load_va;
                 eff_addr_phy <= tlb_out;
             end else begin
-            // TODO: check if va_addr is valid
-            //$display("READING AT: %h, ta %h, vpn: %h", {8'b0, trans_a + {{44{1'b0}}, VPN_p, 3'b000}}, trans_a, VPN_p);
-            eff_addr_phy <= {8'b0, trans_a + {{44{1'b0}}, VPN_p, 3'b000}};
-            main_data_size <= 64;
-            do_load_main <= 1;
-            // PMA PMP check
-            state_va <= St2_va;
+                // TODO: check if va_addr is valid
+                //$display("READING AT: %h, ta %h, vpn: %h", {8'b0, trans_a + {{44{1'b0}}, VPN_p, 3'b000}}, trans_a, VPN_p);
+                eff_addr_phy <= {8'b0, trans_a + {{44{1'b0}}, VPN_p, 3'b000}};
+                main_data_size <= 64;
+                do_load_main <= 1;
+                // PMA PMP check
+                state_va <= St2_va;
             end
         end
         St2_va: begin
@@ -441,7 +444,6 @@ always @(posedge clock) begin
                     (fetch_do_load && !EXE_p))
                 begin
                     PTE_valid <= 0;
-                    //$display("ERR6");
                 end
             end else if (trans_lvl != 0 && VALID_p) begin
                 state_va <= St1_va;

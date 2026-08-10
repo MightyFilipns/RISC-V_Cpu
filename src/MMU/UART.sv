@@ -52,6 +52,7 @@ always_ff @(posedge clock) begin
         end
         if (!rx && !recieving) begin
             recieving <= 1;
+            recv_cntr <= CYCLES_PER_BIT >> 1;
         end
 
         if (recv_cntr >= CYCLES_PER_BIT - 1'b1) begin

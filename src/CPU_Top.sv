@@ -1,5 +1,5 @@
 parameter DM_BITS          =       2; // Set this parameter to control how many Data Mask bits are used
-parameter ADDR_BITS        =      14; // MAX Address Bits
+parameter ADDR_BITS        =      13; // MAX Address Bits
 parameter ROW_BITS         =      13; // Set this parameter to control how many Address bits are used
 parameter COL_BITS         =      10; // Set this parameter to control how many Column bits are used
 parameter DQ_BITS          =      16; // Set this parameter to control how many Data bits are used       **Same as part bit width**
@@ -37,6 +37,7 @@ module CPU_top(
 
     input wire debug_btn,
     input wire debug_btn2,
+    input wire do_break,
 
     output wire tx_out,
     output wire recv_dbg,
@@ -83,7 +84,6 @@ RISC_V_Cpu cpu(
     .RX(RX),
     .TX(TX),
     .enable(cpu_enable_deb),
-    .interrupt_enable(interrupts_enabled)
 );
 UART_read uart_data(
     .clock(controller_clock),

@@ -229,6 +229,9 @@ int RunTest(const char * str, bool do_trace)
 		if (ts && !has_printed && thr != '\r')
 		{
 			cout << thr;
+			if (tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__IER & 2)
+				tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__trans_empty = 1;
+			tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] = (1 << 5) | (1 << 6);
 			has_printed = true;
 		}
 
@@ -332,7 +335,7 @@ int RunTest(const char * str, bool do_trace)
 		m_trace = nullptr;
 	}
 
-	cout << "Final Cycle: " << cycle << " " << std::hex << tb->rootp->RISC_V_Cpu__DOT__PC << endl;
+	cout << "Final Cycle: " << cycle << " PC: " << std::hex << tb->rootp->RISC_V_Cpu__DOT__PC << std::dec << " Max dump: " << max_dump << endl;
 
 	cout << "Time elapsed: " << std::chrono::duration_cast<std::chrono::duration<double, std::ratio<1>>>(std::chrono::steady_clock::now() - test_start).count() << endl;
 
