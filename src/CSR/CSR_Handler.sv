@@ -120,6 +120,7 @@ localparam FFLAGS_ID = 'h001;
 `DEF_CSR(STVAL, 'h143)
 `DEF_CSR(SENVCFG, 'h10A)
 `DEF_CSR(SATP, 'h180)
+`DEF_CSR(STIMECMP, 'h14D)
 
 `define SIE 1
 `define SPIE 5
@@ -129,6 +130,8 @@ localparam FFLAGS_ID = 'h001;
 `define MIE 3
 `define MPIE 7
 `define MPP 12:11
+
+`define STCE 63
 
 wire[3:0] VIRTUAL_MODE = SATP[63:60]; 
 
@@ -190,8 +193,12 @@ always @(posedge clock) begin
         MIP[`MTIP] <= 0;
     end
 
-    if (MTIME > MTIMECMP) begin
+    if (MTIME >= MTIMECMP) begin
         MIP[`MTIP] <= 1;
+    end
+
+    if (MTIME >= STIMECMP) begin
+        MIP[`STIP] <= 1;
     end
 
     if(MIP[`MTIP]) begin
@@ -300,7 +307,6 @@ endtask
 
 task automatic DoException(input interrupt, input [5:0] code, input [63:0] val);
     // TODO: handle vectored mode
-    // TODO: write mtval/stval
     logic [63:0] cause = {{interrupt, {57{1'b0}}, code}};
     if((interrupt ? MIDELEG[code] : MEDELEG[code]) && current_privilege != `MACHINE) begin
         WriteToSCAUSE(cause);
@@ -434,7 +440,7 @@ task static WriteCSR(input [63:0] inp);
         `WRT_CSR(MEDELEG)
         `WRT_CSR(MIDELEG)
         `WRT_CSR(MENVCFG)
-        // MTIMECMP_ID: begin MTIMECMP <= inp; MIP[`MTIP] <= 0; end
+        `WRT_CSR(STIMECMP)
 
         // TODO: MENVCFG for U mode
         default: begin DoException(0, `ILL_INSN, 0); $display("Unknown CSR WRITE index: %x", CSRi); end 
@@ -446,8 +452,7 @@ task static WriteCSR(input [63:0] inp);
 endtask
 
 task static WriteToMENVCFG(input [63:0] inp);
-    // READ-only 0
-    MENVCFG <= 0;
+    MENVCFG[63] <= inp[63];
 endtask
 task static WriteToMIDELEG(input [63:0] inp); MIDELEG <= inp; endtask
 task static WriteToMEDELEG(input [63:0] inp); MEDELEG <= inp; endtask
@@ -521,7 +526,6 @@ endtask
 
 task static WriteMIP(input [63:0] inp);
     MIP[1] <= inp[1]; //S - ext
-    MIP[5] <= inp[5]; //S - ext
     MIP[9] <= inp[9]; //S - ext
 endtask
 
@@ -566,9 +570,13 @@ task static WriteToSATP(input [63:0] inp);
     if(inp[63:60] == 0 || inp[63:60] == 8) begin
         SATP[63:60] <= inp[63:60];
     end
-    SATP[59:0] <= inp[59:0];
-
+    SATP[43:0] <= inp[43:0];
     SATP_update <= 1;
+endtask
+
+task static WriteToSTIMECMP(input [63:0] inp);
+    STIMECMP <= inp;
+    MIP[`STIP] <= 0;
 endtask
 
 task static ReadCSR();
@@ -585,7 +593,7 @@ if(can_read) begin
     `RET_CSR(MIE)
     `RET_CSR_SHADOW(MCYCLE, MTIME)
     `RET_CSR(MINSTRET)
-    `RET_CSR(MCOUNTEREN)
+    `RET_CSR_SHADOW(MCOUNTEREN, {32'b0, MCOUNTEREN[31:0]})
     `RET_CSR(MCOUNTINHIBIT)
     `RET_CSR(MSCRATCH)
     `RET_CSR(MEPC)
@@ -600,13 +608,14 @@ if(can_read) begin
     `RET_CSR(STVEC)
     `RET_CSR_SHADOW(SIP, MIP) // TODO: zero M mode fields
     `RET_CSR_SHADOW(SIE, MIE) // TODO: zero M mode fields
-    `RET_CSR(SCOUNTEREN)
+    `RET_CSR_SHADOW(SCOUNTEREN, {32'b0, SCOUNTEREN[31:0]})
     `RET_CSR(SSCRATCH)
     `RET_CSR(SEPC)
     `RET_CSR(SCAUSE)
     `RET_CSR(STVAL)
     `RET_CSR(SENVCFG)
     `RET_CSR(SATP)
+    `RET_CSR(STIMECMP)
 
     `RET_CSR_SHADOW(TIME, MTIME)
     `RET_CSR_SHADOW(CYCLE, MTIME)
@@ -642,6 +651,7 @@ task static SetupCSRs();
 
     MTIME <= 0;
     MTIMECMP <= 64'hFFFF_FFFF_FFFF_FFFF;
+    STIMECMP <= 64'hFFFF_FFFF_FFFF_FFFF;
 
     MIMPID <= 0;
     MSTATUS <= 0;
@@ -668,6 +678,7 @@ task static SetupCSRs();
     SEPC <= 0;
     SENVCFG <= 0;
     STVAL <= 0;
+    SATP <= 0;
 endtask
 
 endmodule
