@@ -234,7 +234,7 @@ always_ff @(posedge clock) begin
                             load_done_out <= 1;
                         end
                         if (do_store_in) begin
-                            //UART_regs[`LCR][7:6] <= write_value_in[7:6];
+                            UART_regs[`LCR][7] <= write_value_in[7];
                             store_done_out <= 1;
                         end
                     end
