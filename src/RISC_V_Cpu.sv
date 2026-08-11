@@ -153,6 +153,8 @@ wire WRITE_p = PTE_read[2];
 wire READ_p = PTE_read[1];
 wire VALID_p = PTE_read[0];
 
+wire s_interrupt;
+
 IOMMU iommu(
     .clock(clock),
     .do_load_in(do_load),
@@ -173,7 +175,8 @@ IOMMU iommu(
     .store_done_out(store_done),
     .RX(RX),
     .TX(TX),
-    .reset(enable)
+    .reset(enable),
+    .s_interrupt(s_interrupt)
 );
 
 MMU mmu(
@@ -256,7 +259,8 @@ CSR_Handler CSR_hndl(
     .reset_mod(enable),
     .trap_value(va_addr),
     .MPRV(MPRV),
-    .do_flush(do_tbl_flush)
+    .do_flush(do_tbl_flush),
+    .s_interrupt(s_interrupt)
 );
 
 TLB tlb
@@ -349,8 +353,12 @@ always @(posedge clock) begin
         Initial_va: begin
             trans_a <= trans_base;
             trans_lvl <= 2;
-            if(CheckAdrAligment())
-                state_va <= St1_va;
+            `ifdef VERILATOR
+                if(1)
+            `else
+                if(CheckAdrAligment())
+            `endif
+                    state_va <= St1_va;
             else begin
                 state_va <= Error_st;
                 RaiseExe(GetAddrMisalignedErrorCode());

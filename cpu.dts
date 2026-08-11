@@ -41,7 +41,7 @@
             compatible = "riscv";
             mmu-type = "riscv,sv39";
             riscv,isa-base = "rv64i";
-            riscv,isa-extensions = "i", "m", "a", "zicsr", "zicntr", "sstc";
+            riscv,isa-extensions = "i", "m", "a", "s", "u", "zicsr", "zicntr", "sstc";
             clock-frequency = <80000000>;
 
             cpu0_intc: interrupt-controller {
@@ -60,7 +60,7 @@
         interrupt-controller;
         interrupts-extended = <&cpu0_intc 11 &cpu0_intc 9>;
         reg = <0x30000000 0x400000>;
-        riscv,ndev = <0>;
+        riscv,ndev = <1>;
     };
     
     
@@ -71,13 +71,13 @@
     };
     
     serial@10000000 {
-        compatible = "ns16550";
+        compatible = "ns16550a";
         reg = <0x10000000 0x10>;
         clock-frequency = <80000000>;
         current-speed = <115200>;
         no-loopback-test;
-        //interrupt-parent = <&plic>;
-        //interrupts = <10>;
+        interrupt-parent = <&plic>;
+        interrupts = <1>;
         fifo-size = <0>;
     };
 };

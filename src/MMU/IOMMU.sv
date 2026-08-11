@@ -27,7 +27,8 @@ output reg write_mtimecmp,
 input wire RX,
 output wire TX,
 
-input wire reset
+input wire reset,
+output wire s_interrupt
 );
 
 reg [7:0] UART_regs [8];
@@ -73,6 +74,20 @@ reg trans_empty = 1;
 reg data_aval = 0;
 //reg lsr_changed = 0;
 
+// PLIC
+`define UART_ID 1
+reg[2:0] uart_priority;
+reg uart_pending;
+reg m_uart_enable;
+reg s_uart_enable;
+
+reg[2:0] m_priority_thrs;
+reg[2:0] s_priority_thrs;
+
+// OpenSBI disables all M-mode interrupts
+//wire m_interrupt = m_uart_enable && uart_pending && (uart_priority > m_priority_thrs);
+assign s_interrupt = s_uart_enable && uart_pending && (uart_priority > s_priority_thrs);
+
 always_ff @(posedge clock) begin
 
     if (do_send) begin
@@ -108,15 +123,14 @@ always_ff @(posedge clock) begin
         UART_regs[`SCR] <= 0;
     end
 
+    if(trans_empty | data_aval)
+        uart_pending <= 1;
+
     do_load_out     <= 0;
     do_store_out    <= 0;
     write_mtimecmp  <= 0;
     load_done_out <= load_done;
     store_done_out <= store_done;
-
-    //do_load_in <= do_load_inter;
-    //do_store_in <= do_store_inter;
-    //phy_addr_in <= phy_addr_inter;
 
     if (load_done) begin
         do_load_out <= 0;
@@ -151,12 +165,85 @@ always_ff @(posedge clock) begin
                     store_done_out <= 1;
                 end
             end
-            64'h30?0????: begin /*PLIC*/
+            64'h30000004: begin
+                if (do_load_in) begin
+                    out_val <= {61'd0, uart_priority};
+                    load_done_out <= 1;
+                end
+                if (do_store_in) begin
+                    uart_priority <= write_value_in[2:0];
+                    store_done_out <= 1;
+                end
+            end
+            64'h30001000: begin
+                if (do_load_in) begin
+                    out_val <= {62'd0, uart_pending, 1'b0};
+                    load_done_out <= 1;
+                end
+                if (do_store_in) begin
+                    uart_pending <= write_value_in[1];
+                    store_done_out <= 1;
+                end
+            end
+            64'h30002000: begin
+                if (do_load_in) begin
+                    out_val <= {62'd0, m_uart_enable, 1'b0};
+                    load_done_out <= 1;
+                end
+                if (do_store_in) begin
+                    m_uart_enable <= write_value_in[1];
+                    store_done_out <= 1;
+                end
+            end
+            64'h30002080: begin
+                if (do_load_in) begin
+                    out_val <= {62'd0, s_uart_enable, 1'b0};
+                    load_done_out <= 1;
+                end
+                if (do_store_in) begin
+                    s_uart_enable <= write_value_in[1];
+                    store_done_out <= 1;
+                end
+            end
+            64'h30200000: begin
+                if (do_load_in) begin
+                    out_val <= {61'd0, m_priority_thrs};
+                    load_done_out <= 1;
+                end
+                if (do_store_in) begin
+                    m_priority_thrs <= write_value_in[2:0];
+                    store_done_out <= 1;
+                end
+            end/*
+            64'h30200004: begin // M claim/complete
                 if (do_load_in) begin
                     out_val <= 0;
                     load_done_out <= 1;
                 end
                 if (do_store_in) begin
+                    store_done_out <= 1;
+                end
+            end*/
+            64'h30201000: begin
+                if (do_load_in) begin
+                    out_val <= {61'd0, s_priority_thrs};
+                    load_done_out <= 1;
+                end
+                if (do_store_in) begin
+                    s_priority_thrs <= write_value_in[2:0];
+                    store_done_out <= 1;
+                end
+            end
+            64'h30201004: begin // S claim/complete
+                if (do_load_in) begin
+                    out_val <= uart_pending ? `UART_ID : 0;
+                    uart_pending <= 0;
+                    load_done_out <= 1;
+                end
+                if (do_store_in) begin
+                    trans_empty <= 0;
+                    data_aval <= 0;
+
                     store_done_out <= 1;
                 end
             end

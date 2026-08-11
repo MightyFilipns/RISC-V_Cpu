@@ -1,5 +1,5 @@
 module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR, raise_exe, exe_code, interrupt_pending, exe_interrupt,
-mtime_o, mtimecmp_o, mtimecmp_new_val, write_mtimecmp, reset_mod, trap_value, MPRV, do_flush);
+mtime_o, mtimecmp_o, mtimecmp_new_val, write_mtimecmp, reset_mod, trap_value, MPRV, do_flush, s_interrupt);
 `include "Defines.v"
 input wire clock;
 input wire [63:0] val1;
@@ -37,6 +37,7 @@ input wire write_mtimecmp;
 input wire reset_mod;
 
 output reg do_flush;
+input wire s_interrupt;
 `define ILL_INSN 2
 
 assign mtime_o = MTIME;
@@ -162,6 +163,9 @@ reg [5:0] interrupt_code;
 `define MTIP 7 // machine timer interrupt
 `define STIP 5 // supervisor timer interrupt
 
+`define MEIP 11
+`define SEIP 9
+
 `define MTIE 7
 `define STIE 5
 
@@ -193,6 +197,8 @@ always @(posedge clock) begin
         MIP[`MTIP] <= 0;
     end
 
+    
+
     if (MTIME >= MTIMECMP) begin
         MIP[`MTIP] <= 1;
     end
@@ -214,6 +220,14 @@ always @(posedge clock) begin
             interrupt_code <= 5;
         end
     end
+
+    if(s_interrupt) begin
+        if (CanFireInterupt(`SUPERVISOR, 9)) begin
+            interrupt_pending <= 1;
+            interrupt_code <= 9;
+        end
+    end
+    
     if (exe_interrupt & interrupt_pending) begin
         DoException(1, interrupt_code, 0);
         interrupt_pending <= 0;
@@ -647,6 +661,7 @@ task static SetupCSRs();
     MISA[12] <= 1; // M
     MISA[18] <= 1; // Supervisor
     // MISA[2] <= 1; // C
+    MISA[20] <= 1; // U
 
     MTIME <= 0;
     MTIMECMP <= 64'hFFFF_FFFF_FFFF_FFFF;

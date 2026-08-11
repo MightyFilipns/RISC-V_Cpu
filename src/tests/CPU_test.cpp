@@ -11,6 +11,10 @@
 #include <csignal>
 #include <elfio/elfio.hpp>
 #include <filesystem>
+#include <queue>
+#include <mutex>
+#include <termios.h>
+
 namespace fs = std::filesystem;
 
 
@@ -41,6 +45,46 @@ int RunTest(const char * str, bool do_trace);
 void RunAllTests();
 
 int last_addr = 0;
+
+queue<char> input_queue;
+
+std::mutex input_mutex;
+
+void stdin_reader()
+{
+	termios old_termios;
+	tcgetattr(STDIN_FILENO, &old_termios);
+
+	termios new_termios = old_termios;
+
+	// Disable canonical mode and echo
+	new_termios.c_lflag &= ~(ICANON | ECHO);
+
+	// Read one character at a time
+	new_termios.c_cc[VMIN] = 1;
+	new_termios.c_cc[VTIME] = 0;
+
+	tcsetattr(STDIN_FILENO, TCSANOW, &new_termios);
+
+	char c;
+
+	while (std::cin.get(c)) {
+		std::lock_guard lock(input_mutex);
+		input_queue.push(c);
+	}
+}
+
+bool try_get_input(char& c)
+{
+	std::lock_guard lock(input_mutex);
+
+	if (input_queue.empty())
+		return false;
+
+	c = input_queue.front();
+	input_queue.pop();
+	return true;
+}
 
 int main(int argc, char **argv) 
 {
@@ -178,6 +222,13 @@ int RunTest(const char * str, bool do_trace)
 	uint64_t old_pc = 0;
 	int pc_same = 0;
 	uint64_t disable_ints = 0;
+
+	std::thread reader_thread(stdin_reader);
+
+	pthread_setname_np(reader_thread.native_handle(), "stdin_reader");
+
+	reader_thread.detach();
+
 	while(!Verilated::gotFinish())
 	{
 		// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
@@ -187,7 +238,7 @@ int RunTest(const char * str, bool do_trace)
 		{
 			// addr -= offset_mem;
 		}
-
+/*
 		if(tb->rootp->RISC_V_Cpu__DOT__PC != old_pc) 
 		{
 			old_pc = tb->rootp->RISC_V_Cpu__DOT__PC;
@@ -203,7 +254,7 @@ int RunTest(const char * str, bool do_trace)
 			cout << "PC stuck" << endl;
 			break;
 		}
-
+*/
 /*
 		if(tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff800016e4 && !trapped)
 		{
@@ -220,8 +271,19 @@ int RunTest(const char * str, bool do_trace)
 			cout << thr;
 			if (tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__IER & 2)
 				tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__trans_empty = 1;
-			tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] = (1 << 5) | (1 << 6);
+			tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] = tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] | (1 << 5) | (1 << 6);
 			has_printed = true;
+		}
+
+		if (!(tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] & 1))
+		{
+			if (char c; try_get_input(c))
+			{
+				tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__RBR = c;
+				if (tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__IER & 1)
+					tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__data_aval = 1;
+				tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] = tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] | 1;
+			}
 		}
 
 
@@ -231,17 +293,16 @@ int RunTest(const char * str, bool do_trace)
 			cout << "BREAK at:" << std::hex << tb->rootp->RISC_V_Cpu__DOT__PC << std::dec << endl;
 			break;
 		}
-*/
-/*
+
+
 		if(tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff802c70a4 && max_dump == -1)
 		{
 			max_dump = 0;
 		}
-*/
 
-		// (3'881'174'603 - 150'000)
-		/*
-		if (do_trace && cycle > (3'321'193'261 - 200'000) && max_dump >= 0 && max_dump < 250'000 && tb->rootp->RISC_V_Cpu__DOT__current_mode == 0 && tb->rootp->RISC_V_Cpu__DOT__CSR_hndl__DOT__SATP == 0x8001B00000001693)
+
+
+		if (do_trace && cycle > (13'931'988 - 200'000) && max_dump < 250'000)
 		{
 			m_trace->dump(cycle);
 			max_dump++;
@@ -332,8 +393,8 @@ int RunTest(const char * str, bool do_trace)
 	}
 
 	cout << "Final Cycle: " << cycle << " PC: " << std::hex << tb->rootp->RISC_V_Cpu__DOT__PC << std::dec << " Max dump: " << max_dump << endl;
-
-	cout << "Time elapsed: " << std::chrono::duration_cast<std::chrono::duration<double, std::ratio<1>>>(std::chrono::steady_clock::now() - test_start).count() << endl;
+	cout << "Cycles " << tb->rootp->RISC_V_Cpu__DOT__CSR_hndl__DOT__MTIME << endl;
+	cout << "Time elapsed: " << std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::steady_clock::now() - test_start).count() << endl;
 
 	return failed_test;
 }

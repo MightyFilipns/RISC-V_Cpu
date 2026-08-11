@@ -148,7 +148,7 @@ typedef enum bit[3:0]
 ram_data_state_e ram_data = Waiting;
 
 assign ledout = ~(ram_data == Waiting);
-assign ledout2 = ~interrupts_enabled;
+assign ledout2 = ~0;
 
 logic [15:0] temp_data_mask; 
 
@@ -167,12 +167,6 @@ end
 reg can_set_btn = 1;
 
 always_ff @(posedge controller_clock) begin
-    if (!interrupt_enable_btn && can_set_btn) begin
-        interrupts_enabled <= ~interrupts_enabled;
-        can_set_btn <= 0;
-    end else begin
-        can_set_btn <= 1;
-    end
 
     if(cmd_ready & init_calib_complete) begin
         if(do_store & wr_data_rdy & cool_down == 0) begin
@@ -266,7 +260,8 @@ always_ff @(posedge controller_clock) begin
             end
             default: begin $display("UNREACHABLE"); $finish(); end
         endcase
-    end
+    end else
+        cmd_en <= 0;
 end
 
 
@@ -278,7 +273,7 @@ wire init_calib_complete;
 
 reg [26:0] cmd_addr = 0;
 
-reg [15:0] wr_data_mask = 0; // cmd_addr[0] ? 16'b1111111000000001 : 16'b1111111100000000;
+reg [15:0] wr_data_mask = 0;
 wire [127:0] wr_data = (ram_data == DataTrans ? data_temp : (128'(write_value) << (8'(eff_addr[3:0]) << 3)));
 reg wr_data_en = 0;
 reg wr_data_end = 0;
