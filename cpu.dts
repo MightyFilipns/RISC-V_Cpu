@@ -41,7 +41,7 @@
             compatible = "riscv";
             mmu-type = "riscv,sv39";
             riscv,isa-base = "rv64i";
-            riscv,isa-extensions = "i", "m", "a", "s", "u", "zicsr", "zicntr", "sstc";
+            riscv,isa-extensions = "i", "m", "a", "s", "u", "c", "zicsr", "zicntr", "sstc";
             clock-frequency = <80000000>;
 
             cpu0_intc: interrupt-controller {
