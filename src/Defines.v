@@ -1,89 +1,89 @@
 `ifndef DEFINES_GUARD
 `define DEFINES_GUARD
 
-`define LUI 'b0110111
-`define AUIPC 'b0010111
-`define JAL 'b1101111
-`define JALR 'b1100111
-`define BRANCH 'b1100011
-`define LOAD 'b0000011
-`define STORE 'b0100011
-`define REG_IMM 'b0010011
-`define REG_REG 'b0110011
-`define MISC_MEM 'b0001111
-`define SYSTEM 'b1110011
+`define LUI 7'b0110111
+`define AUIPC 7'b0010111
+`define JAL 7'b1101111
+`define JALR 7'b1100111
+`define BRANCH 7'b1100011
+`define LOAD 7'b0000011
+`define STORE 7'b0100011
+`define REG_IMM 7'b0010011
+`define REG_REG 7'b0110011
+`define MISC_MEM 7'b0001111
+`define SYSTEM 7'b1110011
 
-`define ATOMIC 'b0101111
+`define ATOMIC 7'b0101111
 
-`define LOAD_FP   'b0000111
-`define STORE_FP  'b0100111
-`define OP_FP     'b1010011
-`define FMADD     'b1000011
-`define FMSUB     'b1000111
-`define FNMSUB    'b1001011
-`define FNMADD    'b1001111
+`define LOAD_FP   7'b0000111
+`define STORE_FP  7'b0100111
+`define OP_FP     7'b1010011
+`define FMADD     7'b1000011
+`define FMSUB     7'b1000111
+`define FNMSUB    7'b1001011
+`define FNMADD    7'b1001111
 
 // 64-bit
-`define WIDE_IMM_REG 'b0011011
-`define WIDE_REG_REG 'b0111011
+`define WIDE_IMM_REG 7'b0011011
+`define WIDE_REG_REG 7'b0111011
 
 
 // Funct3 for branch functions
-`define BEQ 'b000
-`define BNE 'b001
-`define BLT 'b100
-`define BGE 'b101
-`define BLTU 'b110
-`define BGEU 'b111
+`define BEQ 3'b000
+`define BNE 3'b001
+`define BLT 3'b100
+`define BGE 3'b101
+`define BLTU 3'b110
+`define BGEU 3'b111
 
 // Funct3 for load insn
-`define LB 'b000
-`define LH 'b001
-`define LW 'b010
-`define LBU 'b100
-`define LHU 'b101
-`define LWU 'b110 // 64-bit
-`define LD 'b011 // 64-bit
+`define LB 3'b000
+`define LH 3'b001
+`define LW 3'b010
+`define LBU 3'b100
+`define LHU 3'b101
+`define LWU 3'b110 // 64-bit
+`define LD 3'b011 // 64-bit
 
 // Funct3 for store insn
-`define SB 'b000
-`define SH 'b001
-`define SW 'b010
-`define SD 'b011 // 64-bit
+`define SB 3'b000
+`define SH 3'b001
+`define SW 3'b010
+`define SD 3'b011 // 64-bit
 
 // Funct7 for I extension
 `define I_EXT 0
 // Funct3 for REG-IMM/REG-REG insns
 
-`define ADD_SUB 'b000
-`define SLT 'b010
-`define SLTU 'b011
-`define XOR 'b100
-`define OR 'b110
-`define AND 'b111
-`define SLL 'b001
-`define SRL_SRA 'b101
+`define ADD_SUB 3'b000
+`define SLT 3'b010
+`define SLTU 3'b011
+`define XOR 3'b100
+`define OR 3'b110
+`define AND 3'b111
+`define SLL 3'b001
+`define SRL_SRA 3'b101
 
 // Funct3 for Zifenci
-`define FENCE_I 'b001
+`define FENCE_I 3'b001
 
 // F3 for SYSTEM major opcode
-`define ECALL_EBREAK 'b0
-`define HYPERVISOR_SYSTEM 'b100
-`define CSRRW 'b001
-`define CSRRS 'b010
-`define CSRRC 'b011
-`define CSRRWI 'b101
-`define CSRRSI 'b110
-`define CSRRCI 'b111
+`define ECALL_EBREAK 3'b000
+`define HYPERVISOR_SYSTEM 3'b100
+`define CSRRW 3'b001
+`define CSRRS 3'b010
+`define CSRRC 3'b011
+`define CSRRWI 3'b101
+`define CSRRSI 3'b110
+`define CSRRCI 3'b111
 
 // F12 for SYSTEM major opcode
-`define ECALL 0
-`define EBREAK 1
-`define SRET 'b0001000_00010
-`define MRET 'b0011000_00010
-`define MNRET 'b0111000_00010
-`define WFI 'b0001000_00101
+`define ECALL 12'b0
+`define EBREAK 12'b1
+`define SRET 12'b0001000_00010
+`define MRET 12'b0011000_00010
+`define MNRET 12'b0111000_00010
+`define WFI 12'b0001000_00101
 `define SFENCE_VMA 12'b0001001?????
 // Funct7 for M extension
 `define M_EXT 'b1
@@ -192,5 +192,92 @@
 `define SUPERVISOR 1
 `define HYPERVISOR 2
 `define MACHINE 3
+
+`define COMPRESSED_INSN1 00
+
+`define CINSN(arg1, arg2) {3'b``arg1, 11'b???????????, 2'b``arg2}
+
+// ---- Quadrant 2: SP-relative loads/stores ----
+`define C_LWSP  `CINSN(010,10)
+`define C_LDSP  `CINSN(011,10)
+`define C_SWSP  `CINSN(110,10)
+`define C_SDSP  `CINSN(111,10)
+
+// ---- Quadrant 0: register loads/stores ----
+`define C_LW    `CINSN(010,00)
+`define C_LD    `CINSN(011,00)
+`define C_SW    `CINSN(110,00)
+`define C_SD    `CINSN(111,00)
+
+// ---- Quadrant 1: control transfer ----
+// NB: RV64C has no C.JAL (RV32-only); that funct3/op is C.ADDIW here.
+`define C_J     `CINSN(101,01)
+`define C_BEQZ  `CINSN(110,01)
+`define C_BNEZ  `CINSN(111,01)
+
+// ---- Quadrant 1: immediates ----
+`define C_LI         `CINSN(010,01)
+`define C_LUI        `CINSN(011,01)                    // rd!=x0,x2 (rd=x2 is C_ADDI16SP below)
+`define C_ADDI       `CINSN(000,01)
+`define C_ADDIW      `CINSN(001,01)                    // RV64 only, rd != x0
+`define C_ADDI16SP   {3'b011, 11'b?00010?????, 2'b01}
+`define C_ADDI4SPN   `CINSN(000,00)
+`define C_NOP        16'b000_0_00000_00000_01           // exact: C.ADDI with rd=x0, imm=0
+
+// ---- Quadrant 1: shift/andi group (funct3=100, op=01, disambiguated by [11:10]) ----
+`define C_SRLI  {3'b100, 1'b?, 2'b00, 3'b???, 5'b?????, 2'b01}
+`define C_SRAI  {3'b100, 1'b?, 2'b01, 3'b???, 5'b?????, 2'b01}
+`define C_ANDI  {3'b100, 1'b?, 2'b10, 3'b???, 5'b?????, 2'b01}
+
+// ---- Quadrant 1: reg-reg ALU group (funct3=100, op=01, [11:10]=11, disambiguated by bit12+[6:5]) ----
+`define C_SUB   {3'b100, 1'b0, 2'b11, 3'b???, 2'b00, 3'b???, 2'b01}
+`define C_XOR   {3'b100, 1'b0, 2'b11, 3'b???, 2'b01, 3'b???, 2'b01}
+`define C_OR    {3'b100, 1'b0, 2'b11, 3'b???, 2'b10, 3'b???, 2'b01}
+`define C_AND   {3'b100, 1'b0, 2'b11, 3'b???, 2'b11, 3'b???, 2'b01}
+`define C_SUBW  {3'b100, 1'b1, 2'b11, 3'b???, 2'b00, 3'b???, 2'b01}   // RV64 only
+`define C_ADDW  {3'b100, 1'b1, 2'b11, 3'b???, 2'b01, 3'b???, 2'b01}   // RV64 only
+
+// ---- Quadrant 2: shift-left-logical immediate ----
+`define C_SLLI  `CINSN(000,10)
+
+// ---- Quadrant 2: jump/mv/add/ebreak group (funct3=100, op=10, disambiguated by bit12+rs2) ----
+`define C_JR     {3'b100, 1'b0, 5'b?????, 5'b00000, 2'b10}   // rs1 != x0 (else illegal)
+`define C_MV     {3'b100, 1'b0, 5'b?????, 5'b?????, 2'b10}   // rs2 != x0 (else it's C_JR)
+`define C_JALR   {3'b100, 1'b1, 5'b?????, 5'b00000, 2'b10}   // rs1 != x0 (else C_EBREAK)
+`define C_ADD    {3'b100, 1'b1, 5'b?????, 5'b?????, 2'b10}   // rs2 != x0 (else C_JALR/EBREAK)
+`define C_EBREAK 16'b1001_0000_0000_0010                      // exact: 0x9002
+
+// Immidiates
+`define C_ADDI4SPN_IMM {{54{1'b0}}, current_insn[10:7], current_insn[12:11], current_insn[5], current_insn[6], 2'b00}
+
+`define C_LW_IMM      {{56{1'b0}}, current_insn[5], current_insn[12:10], current_insn[6], 2'b00}
+`define C_LD_IMM      {{56{1'b0}}, current_insn[6:5], current_insn[12:10], 3'b000}
+
+`define C_SW_IMM      {{56{1'b0}}, current_insn[5], current_insn[12:10], current_insn[6], 2'b00}
+`define C_SD_IMM      {{56{1'b0}}, current_insn[6:5], current_insn[12:10], 3'b000}
+
+
+`define C_ADDI_IMM    {{58{current_insn[12]}}, current_insn[12], current_insn[6:2]}
+`define C_ADDIW_IMM   {{58{current_insn[12]}}, current_insn[12], current_insn[6:2]}
+`define C_LI_IMM      {{58{current_insn[12]}}, current_insn[12], current_insn[6:2]}
+
+`define C_LUI_IMM     {{46{current_insn[12]}}, current_insn[12], current_insn[6:2], 12'b0}
+
+`define C_ADDI16SP_IMM {{54{current_insn[12]}}, current_insn[12], current_insn[4:3], current_insn[5], current_insn[2], current_insn[6], 4'b0000}
+
+`define C_J_IMM       {{52{current_insn[12]}}, current_insn[12], current_insn[8], current_insn[10:9], current_insn[6], current_insn[7], current_insn[2], current_insn[11], current_insn[5:3], 1'b0}
+
+`define C_BRANCH_IMM    {{55{current_insn[12]}}, current_insn[12], current_insn[6:5], current_insn[2], current_insn[11:10], current_insn[4:3], 1'b0}
+
+//`define C_BNEZ_IMM    {{55{current_insn[12]}}, current_insn[12], current_insn[6:5], current_insn[2], current_insn[11:10], current_insn[4:3], 1'b0}
+
+
+`define C_SLLI_IMM    {{58{1'b0}}, current_insn[12], current_insn[6:2]}
+
+`define C_LWSP_IMM    {{56{1'b0}}, current_insn[3:2], current_insn[12], current_insn[6:4], 2'b00}
+`define C_LDSP_IMM    {{55{1'b0}}, current_insn[4:2], current_insn[12], current_insn[6:5], 3'b000}
+
+`define C_SWSP_IMM    {{56{1'b0}}, current_insn[8:7], current_insn[12:9], 2'b00}
+`define C_SDSP_IMM    {{55{1'b0}}, current_insn[9:7], current_insn[12:10], 3'b000}
 
 `endif

@@ -76,9 +76,11 @@ wire RD_bu;
 wire RD_CSR_hndl;
 
 // Uses read_value instead of current_insn bcs in the DECODE setup current_isns isn't set yet
-wire[4:0] reg_source1 = read_value[19:15];
-wire[4:0] reg_source2 = read_value[24:20];
-wire [4:0] rd = current_insn[11:7];
+wire is_normal = read_value[1:0] == 2'b11;
+
+wire[4:0] reg_source1 = is_normal ? read_value[19:15] : rvc_rs1(read_value[15:0]);
+wire[4:0] reg_source2 = is_normal ? read_value[24:20] : rvc_rs2(read_value[15:0]);
+wire [4:0] rd = current_insn[1:0] == 2'b11 ? current_insn[11:7] : rvc_rd(current_insn[15:0]);
 
 // MRET PC
 wire [63:0] new_pc_mret;
@@ -562,7 +564,7 @@ always @(posedge clock) begin
         else if(use_new_mret_pc)
             PC <= new_pc_mret;
         else
-            PC <= PC + 4;
+            PC <= current_insn[1:0] == 2'b11 ? PC + 4 : PC + 2;
         state <= Fetch;
 
         if (interrupt_pending) begin
@@ -603,6 +605,55 @@ function bit[5:0] GetAddrMisalignedErrorCode();
         end else begin
             return 6;
         end
+    end
+endfunction
+function [4:0] rvc_rs1(input [15:0] insn);
+    reg [1:0] op;
+    reg [2:0] funct3;
+    begin
+        op     = insn[1:0];
+        funct3 = insn[15:13];
+        case (op)
+            2'b00: begin return (funct3 == 3'b000 ? 5'd2 : {2'b01, insn[9:7]});  end
+            2'b01: begin
+                casez (funct3)
+                    3'b0??: return insn[11:7];
+                    3'b1??: return {2'b01, insn[9:7]};
+                    default: return 30;
+                endcase
+            end
+            2'b10: begin
+                casez (funct3)
+                    3'b?00: return insn[11:7];
+                    default: return 5'd2;
+                endcase
+            end
+            default: return 31; // illegal in this context, don't care
+        endcase
+    end
+endfunction
+function [4:0] rvc_rs2(input [15:0] insn);
+    begin
+        casez (insn[1:0])
+            2'b0?: return {2'b01, insn[4:2]};
+            2'b10: return insn[6:2];
+            default: return 5'bxxxxx;
+        endcase
+    end
+endfunction
+function [4:0] rvc_rd(input [15:0] insn);
+    begin
+        casez (insn[1:0])
+            2'b00: return {2'b01, insn[4:2]};
+            2'b01: return (insn[15:13] == 3'b100 ? {2'b01, insn[9:7]} : {insn[11:7]});
+            2'b10: begin
+                if(current_insn[15:12] == 4'b1001 && current_insn[6:2] == 5'd0)
+                    return 5'd1;
+                else
+                    return insn[11:7];
+            end
+            default: return 5'bxxxxx;
+        endcase
     end
 endfunction
 endmodule

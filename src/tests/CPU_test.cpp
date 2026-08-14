@@ -35,13 +35,13 @@ constexpr uint64_t max_cycle = ~0;
 void* cpu_memory = nullptr;
 
 constexpr bool Single_test = true;
-const char * file_to_read = "/home/Filip/Documents/buildroot/output/images/RISC_V_test2.bin";//"/run/media/Filip/E_Volume/programming/riscv-tests/isa/rv64ua-p-amoadd";
+const char * file_to_read  = "/home/Filip/Documents/buildroot/output/images/RISC_V_test2.bin";
 
 bool load_raw = true;
-const char * test_dir = "/run/media/Filip/E_Volume/programming/riscv-tests/isa/";
+const char * test_dir = "/home/Filip/Documents/riscv-arch-test/work/mightycpu/elfs/rv64i/M/";
 // string test_prefix = "rv64um-p-";
-string test_prefix = "rv64ua-p-";
-int RunTest(const char * str, bool do_trace);
+string test_prefix = "";
+bool RunTest(const char * str, bool do_trace);
 void RunAllTests();
 
 int last_addr = 0;
@@ -114,27 +114,34 @@ int main(int argc, char **argv)
 
 void RunAllTests()
 {
+	int i = 0;
 	for (const auto & entry : fs::directory_iterator(test_dir))
 	{
 		if (entry.is_directory())
 			continue;
-		if (entry.path().extension() == ".dump")
+		if (entry.path().extension() == ".dump" || entry.path().extension() == ".objdump")
 			continue;
 		if (entry.path().filename().string().starts_with(test_prefix))
 		{
-			cout << "Running test: " << entry.path().filename() << " - ";
-			int res = RunTest(entry.path().c_str(), false);
-			if (res != 0)
+			cout << "Running test: " << entry.path().filename() << endl;
+			bool res = RunTest(entry.path().c_str(), false);
+			if (!res)
 			{
-				// cout << "Test: " << entry.path().filename() << " Failed. Failed id: " << res << endl;
+				cout << "Test: " << entry.path().filename() << " Failed." << endl;
 				return;
 			}
+			i++;
 		}
 	}
-	cout << "All tests successfully passed" << endl;
+	if (i == 0)
+	{
+		cout << "No tests found" << endl;
+		return;
+	}
+	cout << "All tests successfully passed. Total: " << i << endl;
 }
 
-int RunTest(const char * str, bool do_trace)
+bool RunTest(const char * str, bool do_trace)
 {
 	// Create an instance of our module under test
 	VRISC_V_Cpu *tb = new VRISC_V_Cpu;
@@ -154,8 +161,15 @@ int RunTest(const char * str, bool do_trace)
 
 	int to_host_addr = -0x100;
 
-	if (!load_raw && reader.load(str))
+	if (!load_raw)
 	{
+		bool rez = reader.load(str);
+		if(!rez)
+		{
+			cout << "Failed to load ELF file: " << str << endl;
+			return false;
+		}
+
 		for (auto & section : reader.sections)
 		{
 			if (section->get_size() == 0)
@@ -168,7 +182,7 @@ int RunTest(const char * str, bool do_trace)
 				abort();
 			}
 
-			if (section->get_data() == nullptr)
+			if (section->get_data() == nullptr || !(section->get_flags() & ELFIO::SHF_ALLOC))
 			{
 				//cout << "No data to copy" << endl;
 				continue;
@@ -176,10 +190,11 @@ int RunTest(const char * str, bool do_trace)
 
 			if(strcmp(section->get_name().c_str(),".tohost") == 0)
 			{
-				to_host_addr = section->get_offset();
+				to_host_addr = section->get_address();
 			}
 
-			memcpy(static_cast<uint8_t*>(cpu_memory) + section->get_offset(), section->get_data(), section->get_size());
+			//cout << "Loading section: " << section->get_name() << " at: " << std::hex << section->get_address() << std::dec << endl;
+			memcpy(static_cast<uint8_t*>(cpu_memory) + section->get_address(), section->get_data(), section->get_size());
 		}
 	}
 
@@ -229,6 +244,8 @@ int RunTest(const char * str, bool do_trace)
 
 	reader_thread.detach();
 
+	bool test_success = false;
+
 	while(!Verilated::gotFinish())
 	{
 		// cout << cycle << " - " << std::to_string(tb->a_Clock) << endl;
@@ -238,7 +255,7 @@ int RunTest(const char * str, bool do_trace)
 		{
 			// addr -= offset_mem;
 		}
-/*
+
 		if(tb->rootp->RISC_V_Cpu__DOT__PC != old_pc) 
 		{
 			old_pc = tb->rootp->RISC_V_Cpu__DOT__PC;
@@ -254,7 +271,7 @@ int RunTest(const char * str, bool do_trace)
 			cout << "PC stuck" << endl;
 			break;
 		}
-*/
+
 /*
 		if(tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff800016e4 && !trapped)
 		{
@@ -285,29 +302,24 @@ int RunTest(const char * str, bool do_trace)
 				tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] = tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] | 1;
 			}
 		}
-
-
 /*
-		if (tb->rootp->RISC_V_Cpu__DOT__PC == 0x0000002ae782d9a0 || tb->rootp->RISC_V_Cpu__DOT__PC == 0x0000003fa1f181cc)
+		if (tb->rootp->RISC_V_Cpu__DOT__PC == 0x1164fe)
 		{
-			cout << "BREAK at:" << std::hex << tb->rootp->RISC_V_Cpu__DOT__PC << std::dec << endl;
+			cout << "sbi_hang" << endl;
 			break;
 		}
-
 
 		if(tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff802c70a4 && max_dump == -1)
 		{
 			max_dump = 0;
 		}
-
-
-
-		if (do_trace && cycle > (13'931'988 - 200'000) && max_dump < 250'000)
+*/
+		if (do_trace && (8'969'128 - 500'000) < cycle && max_dump < 550'000)
 		{
 			m_trace->dump(cycle);
 			max_dump++;
 		}
-*/
+
 		if (has_printed && !ts)
 			has_printed = false;
 
@@ -354,12 +366,12 @@ int RunTest(const char * str, bool do_trace)
 
 		cycle++;
 		tb->clock = tb->clock == 0 ? 1 : 0;
-/*
+
 		if (addr == to_host_addr || addr == to_host_addr + 0x40)
 		{
-			// cout << "Reached end" << endl;
+			test_success = tb->write_value == 1;
 			break;
-		}*/
+		}
         if(cycle == max_cycle)
         {
         	cout << "Max cycle count exceeded. Exiting " << endl;
@@ -368,21 +380,13 @@ int RunTest(const char * str, bool do_trace)
         }
 	}
 
-	int64_t res = tb->rootp->RISC_V_Cpu__DOT__registers[10];
-	int64_t test_res = tb->rootp->RISC_V_Cpu__DOT__registers[17];
-	int64_t gp = tb->rootp->RISC_V_Cpu__DOT__registers[3];
-
-	int failed_test = gp >> 1;
-
-	// cout << "Result: " << res << " Test res:" << test_res << " GP res: " << gp << " Failed test id: " << failed_test << endl;
-
-	if(failed_test == 0 && !max_cycle_reached)
+	if(test_success && !max_cycle_reached)
 	{
 		cout << "TEST PASSED" << endl;
 	}
 	else
 	{
-		cout << "TEST FAILED - TEST ID: " << failed_test << endl;
+		cout << "TEST FAILED - TEST ID: " << test_success << endl;
 	}
 
 	if (do_trace)
@@ -396,5 +400,5 @@ int RunTest(const char * str, bool do_trace)
 	cout << "Cycles " << tb->rootp->RISC_V_Cpu__DOT__CSR_hndl__DOT__MTIME << endl;
 	cout << "Time elapsed: " << std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::steady_clock::now() - test_start).count() << endl;
 
-	return failed_test;
+	return test_success;
 }

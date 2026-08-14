@@ -19,7 +19,7 @@ output reg done;
 // redo
 reg is_result_negative;
 
-wire is_signed_res = val1_signed | val2_signed;
+wire is_signed_res = val1_signed & val2_signed;
 wire [63:0] mask32bit = return_32bit ? 64'h0000_0000_FFFF_FFFF : 64'hFFFF_FFFF_FFFF_FFFF;
 
 reg[63:0] unsigned_val1 = 0;
@@ -67,13 +67,15 @@ reg [63:0] alt_val2 = 0;
 reg [63:0] sh_inp1 = 0;
 reg [5:0] sh_amt = 0;
 
+wire [5:0] bit_toselect = return_32bit ? 31 : 63;
+
 always @(posedge clk) begin
     if(done)
         done <= 0;
     if(reset) begin
         state <= Init;
-        cond1 <= (val1_signed && val1[63]);
-        cond2 <= (val2_signed && val2[63]);
+        cond1 <= (val1_signed && val1[bit_toselect]);
+        cond2 <= (val2_signed && val2[bit_toselect]);
         alt_val1 <= ~val1 + 1;
         alt_val2 <= ~val2 + 1;
     end
@@ -98,14 +100,14 @@ always @(posedge clk) begin
             OpShiftRight,
             OpShiftLeft,
             OpShiftRightArthimetic: LogicShifter(operation == OpShiftLeft, operation == OpShiftRightArthimetic);
-            OpAdd:                  unsigned_result[64:0]  <= ADD();
-            OpSub:                  unsigned_result[64:0]  <= SUB();
+            OpAdd:                  unsigned_result[63:0]  <= ADD();
+            OpSub:                  unsigned_result[63:0]  <= SUB();
             OpSetLessThan:          unsigned_result[63:0]  <= SLT();
             OpSetLessThanUnsigned:  unsigned_result[63:0]  <= SLTU();
             OpAnd:                  unsigned_result[63:0]  <= AND();
             OpOr:                   unsigned_result[63:0]  <= OR();
             OpXor:                  unsigned_result[63:0]  <= XOR();
-            default: begin end
+            default: begin $display("UNREACHABLE"); $finish(); end
         endcase
         if(operation != OpMul && operation != OpDiv && operation != OpMod && operation != OpShiftRight && operation != OpShiftLeft && operation != OpShiftRightArthimetic) begin
               state <= Finalize;  
@@ -174,7 +176,7 @@ task automatic LogicShifter(input is_left, input arth);
             sh_state <= St0;
             state <= Finalize;
         end
-        default: begin end
+        default: begin $display("UNREACHABLE"); $finish(); end
     endcase
 endtask
 
@@ -204,7 +206,7 @@ task automatic MUL();
             mul_state <= mul_St1;
             state <= Finalize;
         end
-        default: begin end
+        default: begin $display("UNREACHABLE"); $finish(); end
     endcase
 endtask
 
@@ -219,12 +221,12 @@ typedef enum bit[2 : 0]
     div_St4
 } div_state_e;
 
-div_state_e div_state = div_St1;
+div_state_e div_state = div_St0;
 
 reg [6:0] div_index = 0;
-reg signed [127:0] remainder_temp;
+reg signed [128:0] remainder_temp;
 reg [127:0] quotient_temp;
-reg [127:0] denominator_reg;
+reg signed [128:0] denominator_reg;
 
 reg[63:0] quotient;
 reg[63:0] remainder;
@@ -281,7 +283,7 @@ task automatic DIV_MOD(input do_mod);
             end
             if(flag4) begin
                 if (do_mod) begin
-                    unsigned_result[63:0] <= return_32bit ? {{32{lval1[31]}}, lval1[31:0]} : lval1;
+                    unsigned_result[63:0] <= return_32bit ? {{32{val1[31]}}, val1[31:0]} : val1;
                 end else begin
                     unsigned_result[63:0] <= 0;
                 end
@@ -294,8 +296,8 @@ task automatic DIV_MOD(input do_mod);
                 div_state <= div_St2;
                 quotient_temp <= 0;
                 div_index <= 63;
-                remainder_temp <= { {64{1'b0}}, unsigned_val1};
-                denominator_reg <=  {unsigned_val2, {64{1'b0}}};
+                remainder_temp <= { {65{1'b0}}, unsigned_val1};
+                denominator_reg <=  {1'b0, unsigned_val2, {64{1'b0}}};
             end
         end
         div_St2: begin
@@ -304,12 +306,11 @@ task automatic DIV_MOD(input do_mod);
         
             if (remainder_temp >= 0) begin
                 quotient_temp[div_index] <= 1'b1;
-                remainder_temp <= {remainder_temp[((64*2)-2):0], 1'b0} - denominator_reg;
-                // $display("Index: %d, Data: %h, v1: %h, v2: %h", div_index, {{remainder_temp[((64*2)-2):0], 1'b0} - denominator_reg}, {remainder_temp[((64*2)-2):0], 1'b0}, denominator_reg);
+                remainder_temp <= {remainder_temp[127:0], 1'b0} - denominator_reg;
             end
             else begin
                 quotient_temp[div_index] <= 1'b0;
-                remainder_temp <= {remainder_temp[((64*2)-2):0], 1'b0} + denominator_reg;
+                remainder_temp <= {remainder_temp[127:0], 1'b0} + denominator_reg;
             end
             div_index <= div_index - 7'b1;
         end
@@ -329,7 +330,7 @@ task automatic DIV_MOD(input do_mod);
             state <= Finalize;
             div_state <= div_St0;
         end
-        default: begin end
+        default: begin $display("UNREACHABLE"); $finish(); end
     endcase
 endtask
 
@@ -346,12 +347,14 @@ function automatic bit SignedOverFlow(input [63:0] in1, input [63:0] in2);
     return 0;
 endfunction
 
-function automatic [64:0] ADD();
-    return return_32bit ? {{33{1'b0}}, val1[31:0] + val2[31:0]} : val1 + val2;
+function automatic [63:0] ADD();
+    reg[31:0] val32 = val1[31:0] + val2[31:0];
+    return return_32bit ? {{32{val32[31]}}, val32} : 64'(val1 + val2);
 endfunction
 
-function automatic [64:0] SUB();
-    return return_32bit ? {{33{1'b0}}, val1[31:0] - val2[31:0]} : val1 - val2;
+function automatic [63:0] SUB();
+    reg[31:0] val32 = val1[31:0] - val2[31:0];
+    return return_32bit ? {{32{val32[31]}}, val32} : 64'(val1 - val2);
 endfunction
 
 function automatic [63:0] SLT();
@@ -378,9 +381,9 @@ endfunction
 // Assumes is_signed_res == 1
 function void DetermineSign;
 unique case(operation)
-    OpMul: is_result_negative <= val1[63] ^ val2[63];
-    OpDiv: is_result_negative <= val1[63] ^ val2[63];
-    OpMod: is_result_negative <= val1[63];
+    OpMul: is_result_negative <= val1[bit_toselect] ^ val2[bit_toselect];
+    OpDiv: is_result_negative <= val1[bit_toselect] ^ val2[bit_toselect];
+    OpMod: is_result_negative <= val1[bit_toselect];
     default: is_result_negative <= 0;
 endcase
 endfunction

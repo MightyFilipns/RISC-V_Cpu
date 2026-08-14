@@ -22,6 +22,10 @@ wire[6:0] op_code = current_insn[6:0];
 
 reg IsInp2Const = 0;
 reg [63:0] inp2_const = 0;
+
+reg IsInp1Const = 0;
+reg [63:0] inp1_const = 0;
+
 wire [63:0] U_imm = {{32{current_insn[31]}}, current_insn[31:12], {12{1'b0}}};
 
 reg [63:0] alu_input2 = 0;
@@ -102,7 +106,7 @@ else
         ALU_RESET: begin
             reset_alu <= 1;
             alu_input2 <= IsInp2Const ? inp2_const : reg2;
-            alu_input1 <= op_code == `LUI || op_code == `AUIPC ? U_imm : reg1;
+            alu_input1 <= IsInp1Const ? inp1_const : reg1;
             state <= WaitALU;
         end
         WaitALU: begin
@@ -126,17 +130,173 @@ function void DecodeALU_func;
 endfunction
 
 function bit DecodeOP_CODE;
-unique case(op_code)
-    `REG_IMM: begin DecodeREG_IMM(); return 1; end
-    `REG_REG: begin DecodeREG_REG(); return 1; end
-    `WIDE_IMM_REG: begin DecodeWideREG_IMM(); return 1; end
-    `WIDE_REG_REG: begin DecodeWideREG_REG(); return 1; end
-    `LUI: begin DecodeLUI(); return 1; end
-    `AUIPC: begin DecodeAUIPC(); return 1; end
-    default: return 0;
-endcase
+    unique case(op_code)
+        `REG_IMM: begin DecodeREG_IMM(); return 1; end
+        `REG_REG: begin DecodeREG_REG(); return 1; end
+        `WIDE_IMM_REG: begin DecodeWideREG_IMM(); return 1; end
+        `WIDE_REG_REG: begin DecodeWideREG_REG(); return 1; end
+        `LUI: begin DecodeLUI(); return 1; end
+        `AUIPC: begin DecodeAUIPC(); return 1; end
+        default: begin end
+    endcase
 
+    priority casez (current_insn[15:0])
+        `C_ADDI:      begin DecodeC_ADDI();      return 1; end
+        `C_ADDIW:     begin DecodeC_ADDIW();     return 1; end
+        `C_ADDI16SP:  begin DecodeC_ADDI16SP();   return 1; end
+        `C_ADDI4SPN:  begin
+            if(`C_ADDI4SPN_IMM != 0) begin
+                DecodeC_ADDI4SP();
+                return 1;
+            end else
+                return 0;
+        end
+        `C_LUI:       begin DecodeC_LUI();       return 1; end
+        `C_LI:        begin DecodeC_LI();        return 1; end
+        `C_SLLI:      begin DecodeC_SLLI();      return 1; end
+        `C_SRLI:      begin DecodeC_SRLI();      return 1; end
+        `C_SRAI:      begin DecodeC_SRAI();      return 1; end
+        `C_ANDI:      begin DecodeC_ANDI();      return 1; end
+        `C_JR:        begin return 0;                      end
+        `C_MV:        begin DecodeC_MV();        return 1; end
+        `C_EBREAK:    begin return 0;                      end
+        `C_JALR:      begin return 0;                      end
+        `C_ADD:       begin DecodeC_ADD();       return 1; end
+        `C_AND:       begin DecodeC_AND();       return 1; end
+        `C_OR:        begin DecodeC_OR();        return 1; end
+        `C_XOR:       begin DecodeC_XOR();       return 1; end
+        `C_SUB:       begin DecodeC_SUB();       return 1; end
+        `C_ADDW:      begin DecodeC_ADDW();      return 1; end
+        `C_SUBW:      begin DecodeC_SUBW();      return 1; end
+        default: begin end
+    endcase
+    return 0;
 endfunction
+
+function void DecodeC_LI();
+    alu_32 <= 0;
+    alu_op <= OpAdd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 1;
+    inp2_const <= 0;
+    IsInp1Const <= 1;
+    inp1_const <= `C_LI_IMM;
+endfunction
+
+function void DecodeC_LUI();
+    alu_32 <= 0;
+    alu_op <= OpAdd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 1;
+    inp2_const <= 0;
+    IsInp1Const <= 1;
+    inp1_const <= `C_LUI_IMM;
+endfunction
+
+function void DecodeC_ADDI();
+    alu_32 <= 0;
+    alu_op <= OpAdd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 1;
+    inp2_const <= `C_ADDI_IMM;
+    IsInp1Const <= 0;
+endfunction
+
+function void DecodeC_ADDIW();
+    alu_32 <= 1;
+    alu_op <= OpAdd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 1;
+    inp2_const <= `C_ADDIW_IMM;
+    IsInp1Const <= 0;
+endfunction
+
+function void DecodeC_ADDI16SP();
+    alu_32 <= 0;
+    alu_op <= OpAdd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 1;
+    inp2_const <= `C_ADDI16SP_IMM;
+    IsInp1Const <= 0;
+endfunction
+
+function void DecodeC_ADDI4SP();
+    alu_32 <= 0;
+    alu_op <= OpAdd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 1;
+    inp2_const <= `C_ADDI4SPN_IMM;
+    IsInp1Const <= 0;
+endfunction
+
+function void DecodeC_SLLI();
+    alu_32 <= 0;
+    alu_op <= OpShiftLeft;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 1;
+    inp2_const <= `C_SLLI_IMM;
+    IsInp1Const <= 0;
+endfunction
+
+function void DecodeC_SRLI();
+    alu_32 <= 0;
+    alu_op <= OpShiftRight;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 1;
+    inp2_const <= `C_SLLI_IMM;
+    IsInp1Const <= 0;
+endfunction
+
+function void DecodeC_SRAI();
+    alu_32 <= 0;
+    alu_op <= OpShiftRightArthimetic;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 1;
+    inp2_const <= `C_SLLI_IMM;
+    IsInp1Const <= 0;
+endfunction
+
+function void DecodeC_ANDI();
+    alu_32 <= 0;
+    alu_op <= OpAnd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 1;
+    inp2_const <= `C_ADDI_IMM;
+    IsInp1Const <= 0;
+endfunction
+
+function void DecodeC_MV();
+    alu_32 <= 0;
+    alu_op <= OpAdd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 0;
+    inp2_const <= 0;
+    IsInp1Const <= 1;
+    inp1_const <= 0;
+endfunction
+
 
 function void DecodeLUI();
     alu_32 <= 0;
@@ -146,6 +306,8 @@ function void DecodeLUI();
     alu_high_bits <= 0;
     IsInp2Const <= 1;
     inp2_const <= 0;
+    IsInp1Const <= 1;
+    inp1_const <= U_imm;
 endfunction
 
 function void DecodeAUIPC();
@@ -156,6 +318,92 @@ function void DecodeAUIPC();
     alu_high_bits <= 0;
     IsInp2Const <= 1;
     inp2_const <= PC;
+    IsInp1Const <= 1;
+    inp1_const <= U_imm;
+endfunction
+
+function void DecodeC_AND();
+    alu_32 <= 0;
+    alu_op <= OpAnd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 0;
+    inp2_const <= 0;
+    IsInp1Const <= 0;
+    inp1_const <= 0;
+endfunction
+
+function void DecodeC_OR();
+    alu_32 <= 0;
+    alu_op <= OpOr;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 0;
+    inp2_const <= 0;
+    IsInp1Const <= 0;
+    inp1_const <= 0;
+endfunction
+
+function void DecodeC_XOR();
+    alu_32 <= 0;
+    alu_op <= OpXor;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 0;
+    inp2_const <= 0;
+    IsInp1Const <= 0;
+    inp1_const <= 0;
+endfunction
+
+function void DecodeC_SUB();
+    alu_32 <= 0;
+    alu_op <= OpSub;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 0;
+    inp2_const <= 0;
+    IsInp1Const <= 0;
+    inp1_const <= 0;
+endfunction
+
+function void DecodeC_ADD();
+    alu_32 <= 0;
+    alu_op <= OpAdd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 0;
+    inp2_const <= 0;
+    IsInp1Const <= 0;
+    inp1_const <= 0;
+endfunction
+
+function void DecodeC_ADDW();
+    alu_32 <= 1;
+    alu_op <= OpAdd;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 0;
+    inp2_const <= 0;
+    IsInp1Const <= 0;
+    inp1_const <= 0;
+endfunction
+
+function void DecodeC_SUBW();
+    alu_32 <= 1;
+    alu_op <= OpSub;
+    input_signed1 <= 0;
+    input_signed2 <= 0;
+    alu_high_bits <= 0;
+    IsInp2Const <= 0;
+    inp2_const <= 0;
+    IsInp1Const <= 0;
+    inp1_const <= 0;
 endfunction
 
 // WIDE handlers
@@ -168,12 +416,14 @@ function void DecodeWideREG_REG();
 
     alu_32 <= 1;
     IsInp2Const <= 0;
+    IsInp1Const <= 0;
 endfunction
 
 function void DecodeWideREG_IMM;
     SetOP_I_EXT_wide(0);
     alu_32 <= 1;
     IsInp2Const <= 1;
+    IsInp1Const <= 0;
     inp2_const <= GetWideREG_IMM_const();
 endfunction
 
@@ -186,12 +436,14 @@ function void DecodeREG_REG;
     endcase
     alu_32 <= 0;
     IsInp2Const <= 0;
+    IsInp1Const <= 0;
 endfunction
 
 function void DecodeREG_IMM;
     SetOP_I_EXT(0);
     alu_32 <= 0;
     IsInp2Const <= 1;
+    IsInp1Const <= 0;
     inp2_const <= GetREG_IMM_const();
 endfunction
 

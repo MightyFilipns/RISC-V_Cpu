@@ -101,7 +101,7 @@ Atomic_state_e atc_state = Atomic_idle;
 
 task WaitMem();
     if (load_done) begin
-        unique case (curr_insn)
+        unique casez (curr_insn)
             `LOAD: HandleLoadFinish();
             `ATOMIC: begin
                 atc_state <= Atomic_st1;
@@ -109,9 +109,20 @@ task WaitMem();
                 do_load <= 0; // Needs to be set earlier because of IOMMU bugs
             end
             default: begin
-                // TODO: triggers for some reason
+                
             end
         endcase
+        if(curr_insn[1:0] != 2'b11) begin
+            casez (current_insn[15:0])
+                `C_LWSP: out_val <= { {32{read_value[31]}},  read_value[31:0]  };
+                `C_LDSP: out_val <= read_value;
+                `C_LW: out_val <= { {32{read_value[31]}},  read_value[31:0]  };
+                `C_LD: out_val <= read_value;
+                default: begin end
+            endcase
+            done <= 1;
+            state <= Idle;
+        end
     end
 
     unique case(atc_state)
@@ -169,7 +180,63 @@ task HandleDataSize();
     `STORE: HandleStore();
     `MISC_MEM: HandleFENCE();
     `ATOMIC: HandleAtomic(func3, DataSize, func5, eff_addr, rs1_v, rs2_v, do_load, do_store, write_value, write_to_rd, out_val, reseravtion_set, res_set_valid, FailedSC, is_valid, is_wide, res_set_valid_equals);
-    default: begin state <= Idle; illegal_insn <= 1; end
+    default: begin
+        unique casez (current_insn[15:0])
+            `C_LWSP: begin
+                DataSize <= 32;
+                eff_addr <= rs1_v + `C_LWSP_IMM ;
+                write_to_rd <= 1;
+                do_load <= 1;
+            end
+            `C_LDSP: begin
+                DataSize <= 64;
+                eff_addr <= rs1_v + `C_LDSP_IMM;
+                write_to_rd <= 1;
+                do_load <= 1;
+            end
+            `C_SWSP: begin
+                DataSize <= 32;
+                eff_addr <= rs1_v + `C_SWSP_IMM;
+                write_value <= rs2_v;
+                do_store <= 1;
+                write_to_rd <= 0;
+            end
+            `C_SDSP: begin
+                DataSize <= 64;
+                eff_addr <= rs1_v + `C_SDSP_IMM;
+                write_value <= rs2_v;
+                do_store <= 1;
+                write_to_rd <= 0;
+            end
+            `C_LW: begin
+                DataSize <= 32;
+                eff_addr <= `C_LW_IMM  + rs1_v;
+                write_to_rd <= 1;
+                do_load <= 1;
+            end
+            `C_LD: begin
+                DataSize <= 64;
+                eff_addr <= `C_LD_IMM + rs1_v;
+                write_to_rd <= 1;
+                do_load <= 1;
+            end
+            `C_SW: begin
+                DataSize <= 32;
+                eff_addr <= `C_SW_IMM + rs1_v;
+                write_value <= rs2_v;
+                do_store <= 1;
+                write_to_rd <= 0;
+            end
+            `C_SD: begin
+                DataSize <= 64;
+                eff_addr <= `C_SD_IMM + rs1_v;
+                write_value <= rs2_v;
+                do_store <= 1;
+                write_to_rd <= 0;
+            end
+            default: begin state <= Idle; illegal_insn <= 1; end
+        endcase
+    end
     endcase
 endtask
 
