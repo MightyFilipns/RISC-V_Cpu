@@ -370,11 +370,11 @@ task static HandleSYSTEM_SPECIAL();
     `SFENCE_VMA: HandleSFENCE();
     default: begin /*$display("Unhandled SYSTEM f12: %h at %h", f12, current_pc);*/ end
     endcase
-
+/*
     if(current_insn[15:0] == `C_EBREAK) begin
         DoException(0, 3, 0);
     end
-
+*/
     state <= Idle;
     done <= 1;
 endtask
@@ -516,7 +516,7 @@ task static WriteCSR(input [63:0] inp);
         `WRT_CSR(MIDELEG)
         `WRT_CSR(MENVCFG)
         `WRT_CSR(STIMECMP)
-
+/*
         `WRT_CSR_ZERO(MHPMCOUNTER3)
         `WRT_CSR_ZERO(MHPMCOUNTER4)
         `WRT_CSR_ZERO(MHPMCOUNTER5)
@@ -576,7 +576,7 @@ task static WriteCSR(input [63:0] inp);
         `WRT_CSR_ZERO(MHPMEVENT29)
         `WRT_CSR_ZERO(MHPMEVENT30)
         `WRT_CSR_ZERO(MHPMEVENT31)
-
+*/
         default: begin DoException(0, `ILL_INSN, 0); $display("Unknown CSR WRITE index: %x", CSRi); end 
         endcase
     end else begin
@@ -757,7 +757,7 @@ if(can_read) begin
     `RET_CSR_SHADOW(TIME, MTIME)
     `RET_CSR_SHADOW(CYCLE, MTIME)
     `RET_CSR_SHADOW(INSTRET, MINSTRET)
-
+/*
     `RET_CSR_SHADOW(MHPMCOUNTER3,  0)
     `RET_CSR_SHADOW(MHPMCOUNTER4,  0)
     `RET_CSR_SHADOW(MHPMCOUNTER5,  0)
@@ -817,12 +817,11 @@ if(can_read) begin
     `RET_CSR_SHADOW(MHPMEVENT29, 0)
     `RET_CSR_SHADOW(MHPMEVENT30, 0)
     `RET_CSR_SHADOW(MHPMEVENT31, 0)
-
+*/
     FFLAGS_ID: v <= {{59{1'b0}} ,FCSR[4:0]};
     FRM_ID: v <=  {{57{1'b0}}, FCSR[7:5], {4{1'b0}}};
 
     SSTATUS_ID: v <=  {MSTATUS[63], {29{1'b0}}, MSTATUS[33:0]};
-    // TODO: handle HW perf counters
     default: begin DoException(0, `ILL_INSN, 0); v <= 0; $display("Unknown CSR READ index: %x", CSRi);  end // throw some kind of exception or error???
     endcase
 end else begin
@@ -837,6 +836,13 @@ task static SetupCSRs();
     current_privilege <= 3;
     use_new_pc <= 0;
 
+    SATP_update <= 0;
+    do_flush <= 0;
+    read_csr <= 0;
+    done <= 0;
+    write_rd <= 0;
+    interrupt_pending <= 0;
+
     MISA <= 0;
     
     MISA[63:62] <= 2;
@@ -844,7 +850,7 @@ task static SetupCSRs();
     MISA[8] <= 1; // I
     MISA[12] <= 1; // M
     MISA[18] <= 1; // Supervisor
-    MISA[2] <= 1; // C
+    //MISA[2] <= 1; // C
     MISA[20] <= 1; // U
 
     MTIME <= 0;

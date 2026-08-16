@@ -52,11 +52,11 @@ wire main_clock;
 wire controller_clock;
 
 wire do_store;
-wire [`REGLEN : 0] write_value;
+wire [63 : 0] write_value;
 reg load_done = 0;
 reg store_done = 0;
-reg [`REGLEN : 0] read_value = 0;
-wire [`REGLEN : 0] eff_addr;
+reg [63 : 0] read_value = 0;
+wire [63 : 0] eff_addr;
 wire do_load;
 wire [7:0] DataSize;
 
@@ -154,6 +154,8 @@ logic [15:0] temp_data_mask;
 
 reg [2:0] cool_down = 0;
 
+wire is_single_row;
+
 always_comb begin
     unique case(DataSize)
         8:  temp_data_mask = 16'b1 << eff_addr[3:0];
@@ -162,9 +164,49 @@ always_comb begin
         64: temp_data_mask = 16'b11111111 << eff_addr[3:0];
         default: temp_data_mask = '0;
     endcase
+/*
+    unique case(DataSize)
+        8:  is_single_row = 0; // Always in a single block
+        16: is_single_row = eff_addr[3:0] == 4'b1111;
+        32: is_single_row = eff_addr[3:0] == 4'b1101 || eff_addr[3:1] == 3'b111;
+        64: is_single_row = eff_addr[3] == 1 && |eff_addr[2:0];
+        default: is_single_row = 1;
+    endcase*/
 end
 
 reg can_set_btn = 1;
+ 
+wire cache_hit;
+reg update_cache = 0;
+
+wire cache_data;
+/*
+DataCache data_cache(
+    .clock(controller_clock),
+    .reset(cntrl_reset),
+    .phy_addr(eff_addr),
+    .data_in(write_value),
+    .update(update_cache),
+    .hit(cache_hit),
+    .out_data(cache_data)
+);
+*/
+task automatic HandleRead();
+    if(!load_waiting) begin
+        cmd <= `READ;
+        cmd_en <= 1;
+        cmd_addr <= 27'(eff_addr >> 1);
+        load_waiting <= 1;
+    end else if(rd_data_end) begin
+        load_waiting <= 0;
+        cmd_en <= 0;
+        read_value <= eff_addr[0] ? (rd_data[63:0] >> 8) : rd_data[63:0];
+        load_done <= 1;
+        cool_down <= 4;
+    end else begin
+        cmd_en <= 0;
+    end
+endtask
 
 always_ff @(posedge controller_clock) begin
 
@@ -178,22 +220,10 @@ always_ff @(posedge controller_clock) begin
             store_done <= 1;
             wr_data_mask <= ~temp_data_mask;
             cool_down <= 4;
+            data_temp <= (128'(write_value) << (8'(eff_addr[3:0]) << 3));
         end else
         if(do_load & cool_down == 0) begin
-            if(!load_waiting) begin
-                cmd <= `READ;
-                cmd_en <= 1;
-                cmd_addr <= 27'(eff_addr >> 1);
-                load_waiting <= 1;
-            end else if(rd_data_end) begin
-                load_waiting <= 0;
-                cmd_en <= 0;
-                read_value <= eff_addr[0] ? (rd_data[63:0] >> 8) : rd_data[63:0];
-                load_done <= 1;
-                cool_down <= 4;
-            end else begin
-                cmd_en <= 0;
-            end   
+            HandleRead();
         end else begin
             if(ram_data == Waiting) begin
                 cmd_en <= 0;
@@ -274,7 +304,7 @@ wire init_calib_complete;
 reg [26:0] cmd_addr = 0;
 
 reg [15:0] wr_data_mask = 0;
-wire [127:0] wr_data = (ram_data == DataTrans ? data_temp : (128'(write_value) << (8'(eff_addr[3:0]) << 3)));
+wire [127:0] wr_data = data_temp; //(ram_data == DataTrans ? data_temp : (128'(write_value) << (8'(eff_addr[3:0]) << 3)));
 reg wr_data_en = 0;
 reg wr_data_end = 0;
 

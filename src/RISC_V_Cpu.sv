@@ -4,7 +4,7 @@ input wire clock;
 
 // Memory ports
 output wire do_store_o;
-output reg [`REGLEN : 0] write_value;
+output reg [`REGLEN : 0] write_value = 0;
 input wire load_done_in;
 input wire [`REGLEN : 0] read_value_o;
 output wire [`REGLEN : 0] eff_addr;
@@ -16,50 +16,50 @@ output wire TX;
 input wire enable;
 
 // CPU registers
-reg [`REGLEN : 0] registers[32];
+reg [`REGLEN : 0] registers[32] =  '{default: '0};
 reg [`REGLEN : 0] PC = 64'h1FF000;
-reg [31:0] current_insn;
+reg [31:0] current_insn = 0;
 wire [1:0] current_mode;
 // U - 0
 // S - 1
 // M - 3
 
 
-reg [`REGLEN : 0] fetch_eff_addr;
+reg [`REGLEN : 0] fetch_eff_addr = 0;
 
 // Out vals
-reg [`REGLEN : 0] mmu_val;
-reg [`REGLEN : 0] alu_val;
-reg [`REGLEN : 0] bu_val;
-reg [`REGLEN : 0] new_pc_bu;
-reg [`REGLEN : 0] csr_read;
+wire [`REGLEN : 0] mmu_val;
+wire [`REGLEN : 0] alu_val;
+wire [`REGLEN : 0] bu_val;
+wire [`REGLEN : 0] new_pc_bu;
+wire [`REGLEN : 0] csr_read;
 
 // Temp registers
-reg [`REGLEN : 0] t1;
-reg [`REGLEN : 0] t2;
+reg [`REGLEN : 0] t1 = 0;
+reg [`REGLEN : 0] t2 = 0;
 
 // MMU
 reg [`REGLEN : 0] out_val = 0;
-reg mmu_do_load = 0;
-reg fetch_do_load;
+wire mmu_do_load;
+reg fetch_do_load = 0;
 
 wire [63:0] SATP;
 wire SATP_update;
 reg IS_BARE = 1;
 
-reg mmu_do_store;
-reg [7:0] mmu_data_size;
-reg [7:0] fetch_data_size;
+wire mmu_do_store;
+wire [7:0] mmu_data_size;
+reg [7:0] fetch_data_size = 0;
 
-reg write_to_rd;
-reg [`REGLEN : 0] mmu_eff_addr;
+reg write_to_rd = 0;
+reg [`REGLEN : 0] mmu_eff_addr = 0;
 
 // Flags
 wire mmu_done;
 wire alu_done;
 wire bu_done;
 wire csr_hndl_done;
-reg submodule_reset;
+reg submodule_reset = 0;
 
 // Illegal instruction flags from subsystems
 wire ill_alu;
@@ -67,7 +67,7 @@ wire ill_mmu;
 wire ill_bu;
 wire ill_CSR_hndl;
 
-reg clear_illegal;
+reg clear_illegal = 0;
 
 // Write RD instructions flags from subsystems
 wire RD_alu;
@@ -76,11 +76,11 @@ wire RD_bu;
 wire RD_CSR_hndl;
 
 // Uses read_value instead of current_insn bcs in the DECODE setup current_isns isn't set yet
-wire is_normal = read_value[1:0] == 2'b11;
+wire is_normal = 1;//  read_value[1:0] == 2'b11;
 
-wire[4:0] reg_source1 = is_normal ? read_value[19:15] : rvc_rs1(read_value[15:0]);
-wire[4:0] reg_source2 = is_normal ? read_value[24:20] : rvc_rs2(read_value[15:0]);
-wire [4:0] rd = current_insn[1:0] == 2'b11 ? current_insn[11:7] : rvc_rd(current_insn[15:0]);
+wire[4:0] reg_source1 = is_normal ? read_value[19:15] : 0;//rvc_rs1(read_value[15:0]);
+wire[4:0] reg_source2 = is_normal ? read_value[24:20] : 0;//rvc_rs2(read_value[15:0]);
+wire [4:0] rd = /*current_insn[1:0] == 2'b11*/ 1 ? current_insn[11:7] : 0; //rvc_rd(current_insn[15:0]);
 
 // MRET PC
 wire [63:0] new_pc_mret;
@@ -100,8 +100,8 @@ wire SUM;
 wire MXR;
 wire MPRV;
 
-reg trans_done;
-reg [7:0] main_data_size;
+reg trans_done = 0;
+reg [7:0] main_data_size = 0;
 
 wire do_load = trans_active ? do_load_main  : do_load_va;
 wire do_store = trans_active ? do_store_main : mmu_do_store;
@@ -111,11 +111,11 @@ wire [7:0] va_data_size = fetch_data_size | mmu_data_size;
 
 assign DataSize = trans_active ? main_data_size : va_data_size;
 
-reg raise_exe;
-reg [5:0] exe_code;
+reg raise_exe = 0;
+reg [5:0] exe_code = 0;
 
 wire interrupt_pending;
-reg exe_interrupt;
+reg exe_interrupt = 0;
 
 typedef enum bit[3:0]
 {
@@ -137,8 +137,8 @@ wire [63:0] read_value;
 wire [63:0] mtimecmp_new_val;
 wire write_mtimecmp;
 
-reg load_done;
-reg store_done;
+reg load_done = 0;
+reg store_done = 0;
 
 wire do_tbl_flush;
 wire tlb_flushing;
@@ -307,7 +307,7 @@ wire [63:0] PTE_read = read_value;
 
 reg PTE_valid = 0;
 
-reg [20:12] VPN_p;
+reg [20:12] VPN_p = 0;
 
 wire do_trans = (do_load_va | mmu_do_store);
 

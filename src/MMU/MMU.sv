@@ -112,7 +112,7 @@ task WaitMem();
                 
             end
         endcase
-        if(curr_insn[1:0] != 2'b11) begin
+        /*if(curr_insn[1:0] != 2'b11) begin
             casez (current_insn[15:0])
                 `C_LWSP: out_val <= { {32{read_value[31]}},  read_value[31:0]  };
                 `C_LDSP: out_val <= read_value;
@@ -122,7 +122,7 @@ task WaitMem();
             endcase
             done <= 1;
             state <= Idle;
-        end
+        end*/
     end
 
     unique case(atc_state)
@@ -182,7 +182,7 @@ task HandleDataSize();
     `ATOMIC: HandleAtomic(func3, DataSize, func5, eff_addr, rs1_v, rs2_v, do_load, do_store, write_value, write_to_rd, out_val, reseravtion_set, res_set_valid, FailedSC, is_valid, is_wide, res_set_valid_equals);
     default: begin
         unique casez (current_insn[15:0])
-            `C_LWSP: begin
+            /*`C_LWSP: begin
                 DataSize <= 32;
                 eff_addr <= rs1_v + `C_LWSP_IMM ;
                 write_to_rd <= 1;
@@ -233,7 +233,7 @@ task HandleDataSize();
                 write_value <= rs2_v;
                 do_store <= 1;
                 write_to_rd <= 0;
-            end
+            end*/
             default: begin state <= Idle; illegal_insn <= 1; end
         endcase
     end

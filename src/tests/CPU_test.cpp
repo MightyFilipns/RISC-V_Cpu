@@ -313,13 +313,13 @@ bool RunTest(const char * str, bool do_trace)
 		{
 			max_dump = 0;
 		}
-*/
+
 		if (do_trace && (8'969'128 - 500'000) < cycle && max_dump < 550'000)
 		{
 			m_trace->dump(cycle);
 			max_dump++;
 		}
-
+*/
 		if (has_printed && !ts)
 			has_printed = false;
 

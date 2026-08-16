@@ -48,7 +48,7 @@ always @(posedge clock) begin
             `JALR: HandleJALR();
         default: begin
             unique casez(current_insn[15:0])
-                    `C_J: begin
+                 /*   `C_J: begin
                         write_rd <= 0;
                         new_PC <= PC + `C_J_IMM;
                         done <= 1;
@@ -75,7 +75,7 @@ always @(posedge clock) begin
                         state <= DoCompare;
                         write_rd <= 0;
                         c_insn <= 2;
-                    end
+                    end*/
                 default: illegal_insn <= 1;
             endcase   
         end

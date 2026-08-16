@@ -139,7 +139,7 @@ function bit DecodeOP_CODE;
         `AUIPC: begin DecodeAUIPC(); return 1; end
         default: begin end
     endcase
-
+/*
     priority casez (current_insn[15:0])
         `C_ADDI:      begin DecodeC_ADDI();      return 1; end
         `C_ADDIW:     begin DecodeC_ADDIW();     return 1; end
@@ -169,7 +169,7 @@ function bit DecodeOP_CODE;
         `C_ADDW:      begin DecodeC_ADDW();      return 1; end
         `C_SUBW:      begin DecodeC_SUBW();      return 1; end
         default: begin end
-    endcase
+    endcase*/
     return 0;
 endfunction
 
