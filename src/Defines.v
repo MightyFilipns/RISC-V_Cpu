@@ -280,4 +280,12 @@
 `define C_SWSP_IMM    {{56{1'b0}}, current_insn[8:7], current_insn[12:9], 2'b00}
 `define C_SDSP_IMM    {{55{1'b0}}, current_insn[9:7], current_insn[12:10], 3'b000}
 
+`ifdef VERILATOR
+    `define FINISH $finish
+    `define UNREACHABLE begin $display("UNREACHABLE"); $finish(); end
+`else
+    `define FINISH
+    `define UNREACHABLE begin end
+`endif
+
 `endif

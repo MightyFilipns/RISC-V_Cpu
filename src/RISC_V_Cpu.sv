@@ -75,42 +75,6 @@ wire RD_mmu;
 wire RD_bu;
 wire RD_CSR_hndl;
 
-// Uses read_value instead of current_insn bcs in the DECODE setup current_isns isn't set yet
-wire is_normal = 1;//  read_value[1:0] == 2'b11;
-
-wire[4:0] reg_source1 = is_normal ? read_value[19:15] : 0;//rvc_rs1(read_value[15:0]);
-wire[4:0] reg_source2 = is_normal ? read_value[24:20] : 0;//rvc_rs2(read_value[15:0]);
-wire [4:0] rd = /*current_insn[1:0] == 2'b11*/ 1 ? current_insn[11:7] : 0; //rvc_rd(current_insn[15:0]);
-
-// MRET PC
-wire [63:0] new_pc_mret;
-wire use_new_mret_pc;
-
-reg do_load_main = 0;
-reg do_store_main = 0;
-reg [63:0] eff_addr_phy = 0;
-
-wire do_load_va = mmu_do_load | fetch_do_load;
-wire [63:0] va_addr = fetch_do_load ? fetch_eff_addr : mmu_eff_addr;
-
-wire trans_active = !IS_BARE && (current_mode != 3 || (MPRV && !fetch_do_load));
-//reg trans_active = 0;
-
-wire SUM;
-wire MXR;
-wire MPRV;
-
-reg trans_done = 0;
-reg [7:0] main_data_size = 0;
-
-wire do_load = trans_active ? do_load_main  : do_load_va;
-wire do_store = trans_active ? do_store_main : mmu_do_store;
-assign eff_addr = trans_active ? eff_addr_phy : va_addr;
-
-wire [7:0] va_data_size = fetch_data_size | mmu_data_size;
-
-assign DataSize = trans_active ? main_data_size : va_data_size;
-
 reg raise_exe = 0;
 reg [5:0] exe_code = 0;
 
@@ -149,6 +113,27 @@ wire[63:0] tlb_out;
 reg [26:0] insn_tlb = 0;
 reg [43:0] ppn_tlb = 0;
 
+typedef enum bit[3:0]
+{
+    Idle_va,
+    Initial_va,
+    St1_va,
+    St2_va,
+    St3_va,
+    Finalize_va,
+    Error_st
+} va_translate_e;
+
+va_translate_e state_va = Idle_va;
+
+reg[1:0] trans_lvl = 0;
+wire [55:0] trans_base = {SATP[43:0], {12{1'b0}}};
+reg [55:0] trans_a = 0;
+wire [63:0] PTE_read = read_value;
+reg PTE_valid = 0;
+reg [20:12] VPN_p = 0;
+
+
 wire U_p = PTE_read[4];
 wire EXE_p = PTE_read[3];
 wire WRITE_p = PTE_read[2];
@@ -156,6 +141,45 @@ wire READ_p = PTE_read[1];
 wire VALID_p = PTE_read[0];
 
 wire s_interrupt;
+
+// Uses read_value instead of current_insn bcs in the DECODE setup current_isns isn't set yet
+wire is_normal = 1;//  read_value[1:0] == 2'b11;
+
+wire[4:0] reg_source1 = is_normal ? read_value[19:15] : 0;//rvc_rs1(read_value[15:0]);
+wire[4:0] reg_source2 = is_normal ? read_value[24:20] : 0;//rvc_rs2(read_value[15:0]);
+wire [4:0] rd = /*current_insn[1:0] == 2'b11*/ 1 ? current_insn[11:7] : 0; //rvc_rd(current_insn[15:0]);
+
+// MRET PC
+wire [63:0] new_pc_mret;
+wire use_new_mret_pc;
+
+reg do_load_main = 0;
+reg do_store_main = 0;
+reg [63:0] eff_addr_phy = 0;
+
+wire do_load_va = mmu_do_load | fetch_do_load;
+wire [63:0] va_addr = fetch_do_load ? fetch_eff_addr : mmu_eff_addr;
+wire do_trans = (do_load_va | mmu_do_store);
+reg old_do_trans = 0;
+wire new_trans = do_trans ^ old_do_trans;
+
+wire SUM;
+wire MXR;
+wire MPRV;
+
+wire trans_active = !IS_BARE && (current_mode != 3 || (MPRV && !fetch_do_load));
+//reg trans_active = 0;
+
+reg trans_done = 0;
+reg [7:0] main_data_size = 0;
+
+wire do_load = trans_active ? do_load_main  : do_load_va;
+wire do_store = trans_active ? do_store_main : mmu_do_store;
+assign eff_addr = trans_active ? eff_addr_phy : va_addr;
+
+wire [7:0] va_data_size = fetch_data_size | mmu_data_size;
+
+assign DataSize = trans_active ? main_data_size : va_data_size;
 
 IOMMU iommu(
     .clock(clock),
@@ -284,37 +308,6 @@ TLB tlb
     .exe_p(EXE_p)
 );
 
-typedef enum bit[3:0]
-{
-    Idle_va,
-    Initial_va,
-    St1_va,
-    St2_va,
-    St3_va,
-    Finalize_va,
-    Error_st
-} va_translate_e;
-
-va_translate_e state_va = Idle_va;
-
-reg[1:0] trans_lvl = 0;
-
-wire [55:0] trans_base = {SATP[43:0], {12{1'b0}}};
-
-reg [55:0] trans_a = 0;
-
-wire [63:0] PTE_read = read_value;
-
-reg PTE_valid = 0;
-
-reg [20:12] VPN_p = 0;
-
-wire do_trans = (do_load_va | mmu_do_store);
-
-wire new_trans = do_trans ^ old_do_trans;
-
-reg old_do_trans = 0;
-
 task automatic RaiseExe(input logic [5:0] code);
     raise_exe <= 1;
     exe_code <= code;
@@ -355,13 +348,13 @@ always @(posedge clock) begin
         Initial_va: begin
             trans_a <= trans_base;
             trans_lvl <= 2;
-            `ifdef VERILATOR
-                if(1)
-            `else
-                if(CheckAdrAligment())
-            `endif
+            //`ifdef VERILATOR
+              //  if(1) begin
+            //`else
+            if(CheckAdrAligment()) begin
+            //`endif
                     state_va <= St1_va;
-            else begin
+            end else begin
                 state_va <= Error_st;
                 RaiseExe(GetAddrMisalignedErrorCode());
                 clear_illegal <= 1;
@@ -479,7 +472,7 @@ always @(posedge clock) begin
 
             update_tlb <= 1;
         end
-        default: begin $display("UNREACHABLE"); $finish(); end
+        default: `UNREACHABLE
     endcase
 
 
@@ -571,7 +564,7 @@ always @(posedge clock) begin
             exe_interrupt <= 1;
         end
     end
-    default: begin $display("UNREACHABLE"); $finish(); end
+    default: `UNREACHABLE
     endcase
 end
 

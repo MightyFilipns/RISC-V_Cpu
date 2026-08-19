@@ -71,27 +71,26 @@ wire [7:0] recv_data;
 reg cpu_enable_deb = 0;
 reg cntrl_reset = 0;
 
-RISC_V_Cpu cpu(
-    .clock(controller_clock),
-    .do_store_o(do_store),
-    .write_value(write_value),
-    .load_done_in(load_done),
-    .read_value_o(read_value),
-    .eff_addr(eff_addr),
-    .do_load_o(do_load),
-    .DataSize(DataSize),
-    .store_done_in(store_done),
-    .RX(RX),
-    .TX(TX),
-    .enable(cpu_enable_deb)
-);
-UART_read uart_data(
-    .clock(controller_clock),
-    .rx(RX),
-    .reset(cntrl_reset),
-    .recieve(recv_data),
-    .recv_data_ready(recv_data_ready)
-);
+reg [4:0] flush_cntr = 0;
+
+wire ddr_rst;
+wire init_calib_complete;
+
+reg [26:0] cmd_addr = 0;
+
+reg [127:0] data_temp = 0;
+reg [15:0] wr_data_mask = 0;
+wire [127:0] wr_data = data_temp; //(ram_data == DataTrans ? data_temp : (128'(write_value) << (8'(eff_addr[3:0]) << 3)));
+reg wr_data_en = 0;
+reg wr_data_end = 0;
+wire wr_data_rdy;
+
+wire rd_data_valid;
+wire [127:0] rd_data;
+wire rd_data_end;
+
+wire sr_ack;
+wire ref_ack;
 
 wire pll_lock;
 
@@ -101,25 +100,6 @@ reg dbg_btn_val = 0;
 reg interrupt_enable_btn = 1;
 
 reg [23:0] cntr2 = 10000000;
-
-Gowin_rPLL main_pll(
-    .clkout(chip_clock), //output clkout
-    .lock(pll_lock), //output lock
-    .clkoutd(main_clock), //output clkoutd
-    .clkin(clock) //input clkin
-);
-
-always_ff @(posedge main_clock) begin
-    if(bounce_cntr == 0) begin
-        bounce_cntr <= 5000000;
-        cntrl_reset <= uart_enable;
-        dbg_btn_val <= debug_btn;
-        interrupt_enable_btn <= debug_btn2;
-        cpu_enable_deb <= cpu_enable;
-    end else begin
-        bounce_cntr <= bounce_cntr - 23'b1;
-    end
-end
 
 wire cmd_ready;
 `define READ 1
@@ -131,8 +111,6 @@ reg load_waiting = 0;
 
 reg data_transfered = 0;
 reg [31:0] data_cntr_reg = 0;
-
-reg [127:0] data_temp = 0;
 
 typedef enum bit[3:0]
 {
@@ -156,6 +134,55 @@ reg [2:0] cool_down = 0;
 
 wire is_single_row;
 
+reg can_set_btn = 1;
+ 
+wire cache_hit;
+reg update_cache = 0;
+
+wire cache_data;
+
+RISC_V_Cpu cpu(
+    .clock(controller_clock),
+    .do_store_o(do_store),
+    .write_value(write_value),
+    .load_done_in(load_done),
+    .read_value_o(read_value),
+    .eff_addr(eff_addr),
+    .do_load_o(do_load),
+    .DataSize(DataSize),
+    .store_done_in(store_done),
+    .RX(RX),
+    .TX(TX),
+    .enable(cpu_enable_deb)
+);
+
+UART_read uart_data(
+    .clock(controller_clock),
+    .rx(RX),
+    .reset(cntrl_reset),
+    .recieve(recv_data),
+    .recv_data_ready(recv_data_ready)
+);
+
+Gowin_rPLL main_pll(
+    .clkout(chip_clock), //output clkout
+    .lock(pll_lock), //output lock
+    .clkoutd(main_clock), //output clkoutd
+    .clkin(clock) //input clkin
+);
+
+always_ff @(posedge main_clock) begin
+    if(bounce_cntr == 0) begin
+        bounce_cntr <= 5000000;
+        cntrl_reset <= uart_enable;
+        dbg_btn_val <= debug_btn;
+        interrupt_enable_btn <= debug_btn2;
+        cpu_enable_deb <= cpu_enable;
+    end else begin
+        bounce_cntr <= bounce_cntr - 23'b1;
+    end
+end
+
 always_comb begin
     unique case(DataSize)
         8:  temp_data_mask = 16'b1 << eff_addr[3:0];
@@ -174,12 +201,7 @@ always_comb begin
     endcase*/
 end
 
-reg can_set_btn = 1;
- 
-wire cache_hit;
-reg update_cache = 0;
 
-wire cache_data;
 /*
 DataCache data_cache(
     .clock(controller_clock),
@@ -282,38 +304,18 @@ always_ff @(posedge controller_clock) begin
                     cmd_en <= 1;
                     wr_data_en <= 1;
                     wr_data_end <= 1;
+                    //xor_bfr <= xor_bfr ^ data_temp;
                 end else begin
                     cmd_en <= 0;
                     wr_data_en <= 0;
                     wr_data_end <= 0;
                 end
             end
-            default: begin $display("UNREACHABLE"); $finish(); end
+            default: begin $display("UNREACHABLE"); /*$finish();*/ end
         endcase
     end else
         cmd_en <= 0;
 end
-
-
-
-reg [4:0] flush_cntr = 0;
-
-wire ddr_rst;
-wire init_calib_complete;
-
-reg [26:0] cmd_addr = 0;
-
-reg [15:0] wr_data_mask = 0;
-wire [127:0] wr_data = data_temp; //(ram_data == DataTrans ? data_temp : (128'(write_value) << (8'(eff_addr[3:0]) << 3)));
-reg wr_data_en = 0;
-reg wr_data_end = 0;
-
-wire rd_data_valid;
-wire [127:0] rd_data;
-wire rd_data_end;
-
-wire sr_ack;
-wire ref_ack;
 
 DDR3_Memory_Interface_Top mem(
 		.clk(main_clock), //input clk

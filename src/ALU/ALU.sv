@@ -107,7 +107,7 @@ always @(posedge clk) begin
             OpAnd:                  unsigned_result[63:0]  <= AND();
             OpOr:                   unsigned_result[63:0]  <= OR();
             OpXor:                  unsigned_result[63:0]  <= XOR();
-            default: begin $display("UNREACHABLE"); $finish(); end
+            default: `UNREACHABLE
         endcase
         if(operation != OpMul && operation != OpDiv && operation != OpMod && operation != OpShiftRight && operation != OpShiftLeft && operation != OpShiftRightArthimetic) begin
               state <= Finalize;  
@@ -176,7 +176,7 @@ task automatic LogicShifter(input is_left, input arth);
             sh_state <= St0;
             state <= Finalize;
         end
-        default: begin $display("UNREACHABLE"); $finish(); end
+        default: `UNREACHABLE
     endcase
 endtask
 
@@ -206,7 +206,7 @@ task automatic MUL();
             mul_state <= mul_St1;
             state <= Finalize;
         end
-        default: begin $display("UNREACHABLE"); $finish(); end
+        default: `UNREACHABLE
     endcase
 endtask
 
@@ -330,7 +330,7 @@ task automatic DIV_MOD(input do_mod);
             state <= Finalize;
             div_state <= div_St0;
         end
-        default: begin $display("UNREACHABLE"); $finish(); end
+        default: `UNREACHABLE
     endcase
 endtask
 

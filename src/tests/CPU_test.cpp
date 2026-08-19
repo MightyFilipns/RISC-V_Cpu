@@ -397,7 +397,7 @@ bool RunTest(const char * str, bool do_trace)
 	}
 
 	cout << "Final Cycle: " << cycle << " PC: " << std::hex << tb->rootp->RISC_V_Cpu__DOT__PC << std::dec << " Max dump: " << max_dump << endl;
-	cout << "Cycles " << tb->rootp->RISC_V_Cpu__DOT__CSR_hndl__DOT__MTIME << endl;
+	cout << "Final MTIME: " << tb->rootp->RISC_V_Cpu__DOT__CSR_hndl__DOT__MTIME << endl;
 	cout << "Time elapsed: " << std::chrono::duration_cast<std::chrono::duration<double>>(std::chrono::steady_clock::now() - test_start).count() << endl;
 
 	return test_success;

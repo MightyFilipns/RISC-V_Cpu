@@ -20,12 +20,38 @@ module TLB(
     input wire exe_p
 );
 
-assign phys_addr = {8'd0, 29'd0, phy_addr_int};
+
 
 reg [8:0] flush_cntr = 0;
 reg in_flush = 0;
 
+wire [35:0] dout;
+wire [35:0] din;
+
+reg [26:0] phy_addr_int = 0;
+
+wire wre = (write && write_ppn <= 44'h8000) || in_flush;
+
+wire [17:0] VA_TAG = va[38:21];
+wire [17:0] TAG = dout[17:0];
+wire [14:0] PHY_ADDR = dout[32:18];
+
+wire TLB_X = dout[33];
+wire TLB_R = dout[34];
+wire TLB_W = dout[35];
+
+wire [8:0] VA_INDEX = va[20:12];
+
+wire [13:0] AD = {(in_flush ? flush_cntr : VA_INDEX), 5'b01111};
+
 assign flushing = in_flush;
+assign phys_addr = {8'd0, 29'd0, phy_addr_int};
+
+assign din[17:0] = VA_TAG;
+assign din[32:18] = write_ppn[14:0];
+assign din[33] = exe_p;
+assign din[34] = read_p;
+assign din[35] = write_p;
 
 `define IMPLICATE(a, b) (~a | b)
 
@@ -48,31 +74,6 @@ always_ff @(posedge clock) begin
     phy_addr_int <= {PHY_ADDR, va[11:0]};
 end
 
-wire [35:0] dout;
-
-reg [26:0] phy_addr_int = 0;
-
-wire wre = (write && write_ppn <= 44'h8000) || in_flush;
-
-wire [17:0] VA_TAG = va[38:21];
-wire [17:0] TAG = dout[17:0];
-wire [14:0] PHY_ADDR = dout[32:18];
-
-wire TLB_X = dout[33];
-wire TLB_R = dout[34];
-wire TLB_W = dout[35];
-
-wire [8:0] VA_INDEX = va[20:12];
-
-wire [13:0] AD = {(in_flush ? flush_cntr : VA_INDEX), 5'b01111};
-
-wire [35:0] din;
-
-assign din[17:0] = VA_TAG;
-assign din[32:18] = write_ppn[14:0];
-assign din[33] = exe_p;
-assign din[34] = read_p;
-assign din[35] = write_p;
 
 SPX9 #(.READ_MODE(1'b0), .WRITE_MODE(2'b00), .BIT_WIDTH(36), .BLK_SEL(3'b000), .RESET_MODE("SYNC") ) spx9_inst_0 (
     .DO(dout[35:0]),

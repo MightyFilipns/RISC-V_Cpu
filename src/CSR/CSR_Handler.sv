@@ -40,9 +40,6 @@ output reg do_flush;
 input wire s_interrupt;
 `define ILL_INSN 2
 
-assign mtime_o = MTIME;
-assign mtimecmp_o = MTIMECMP;
-
 reg[63:0] val1_local = 0;
 reg[2:0] f3 = 0; //current_insn[14:12];
 wire[63:0] uimm = {{58{1'b0}}, current_insn[20:15]};
@@ -50,11 +47,6 @@ wire[4:0] rs1 = current_insn[19:15];
 wire[4:0] rd = current_insn[11:7];
 
 `define MPRV 17
-
-assign SATP_o = SATP;
-assign SUM = MSTATUS[18];
-assign MXR = MSTATUS[19];
-assign MPRV = MSTATUS[`MPRV];
 
 `define DEF_CSR(name, ID) reg [`REGLEN:0] name; localparam name``_ID = ID;
 `define DEF_CSR_SHADOW(name, ID) localparam name``_ID = ID;
@@ -203,6 +195,13 @@ reg can_write = 0;
 
 reg can_read = 0;
 
+assign mtime_o = MTIME;
+assign mtimecmp_o = MTIMECMP;
+assign SATP_o = SATP;
+assign SUM = MSTATUS[18];
+assign MXR = MSTATUS[19];
+assign MPRV = MSTATUS[`MPRV];
+
 typedef enum bit[3:0]
 {
     Idle,
@@ -253,7 +252,7 @@ always @(posedge clock) begin
         MIP[`MTIP] <= 0;
     end
 
-    
+
 
     if (MTIME >= MTIMECMP) begin
         MIP[`MTIP] <= 1;
@@ -354,7 +353,7 @@ task automatic HandleCSR();
     `CSRRWI: HandleCSRRWI();
     `CSRRCI: HandleCSRRCI();
     `CSRRSI: HandleCSRRSI();
-    default: begin $display("Unsupported f3 HandleCSR"); $finish(); end // TODO: exception
+    default: `UNREACHABLE // TODO: exception
     endcase
     done <= 1;
     state <= Idle;
@@ -828,7 +827,7 @@ end else begin
     DoException(0, `ILL_INSN, 0);
     v <=  0;
     $display("NO READ CSR index: %x, rpvlg: %h", CSRi, current_privilege);
-    $finish();
+    //$finish();
 end
 endtask
 

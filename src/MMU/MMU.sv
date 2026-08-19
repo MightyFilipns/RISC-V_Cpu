@@ -18,7 +18,7 @@ output reg write_to_rd;
 output reg illegal_insn;
 input wire clear_illegal;
 input wire store_done;
-import Atomic::*;
+//import Atomic::*;
 
 
 reg [63:0] i_imm = 0;//{{52{current_insn[31]}}, current_insn[31:20] };
@@ -48,6 +48,18 @@ reg res_set_valid_equals = 0;
 reg [63:0] v2;
 reg [63:0] v1;
 reg [3:0] comp_val;
+
+typedef enum bit[2:0]
+{
+    Atomic_idle,
+    Atomic_st1,
+    AtomicWait1,
+    Atomic_st2,
+    AtomicStoreDoneWait
+} Atomic_state_e;
+
+Atomic_state_e atc_state = Atomic_idle;
+
 
 always @(posedge clock) begin
     if(done) begin
@@ -83,21 +95,10 @@ always @(posedge clock) begin
             Idle: begin end
             SetDataSize: HandleDataSize();
             WaitForMem: WaitMem();
-            default: begin $display("UNREACHABLE"); $finish(); end
+            default: `UNREACHABLE
         endcase
     end
 end
-
-typedef enum bit[2:0]
-{
-    Atomic_idle,
-    Atomic_st1,
-    AtomicWait1,
-    Atomic_st2,
-    AtomicStoreDoneWait
-} Atomic_state_e;
-
-Atomic_state_e atc_state = Atomic_idle;
 
 task WaitMem();
     if (load_done) begin
@@ -137,7 +138,7 @@ task WaitMem();
             atc_state <= Atomic_st2;
         end
         Atomic_st2: begin
-            HandleAtomicFinish(func3, out_val, read_value, func5, rs1_v, rs2_v, write_value, do_store, DataSize, eff_addr, write_to_rd, is_wide, v2, v1, comp_val);
+            HandleAtomicFinish();
             atc_state <= AtomicStoreDoneWait;
         end
         AtomicStoreDoneWait: begin
@@ -148,7 +149,7 @@ task WaitMem();
             end
         end
         Atomic_idle: begin end
-        default: begin $display("UNREACHABLE"); $finish(); end
+        default: `UNREACHABLE
     endcase
 
     if ((do_store && store_done) || FailedSC) begin
@@ -179,7 +180,7 @@ task HandleDataSize();
     `LOAD: HandleLoad();
     `STORE: HandleStore();
     `MISC_MEM: HandleFENCE();
-    `ATOMIC: HandleAtomic(func3, DataSize, func5, eff_addr, rs1_v, rs2_v, do_load, do_store, write_value, write_to_rd, out_val, reseravtion_set, res_set_valid, FailedSC, is_valid, is_wide, res_set_valid_equals);
+    `ATOMIC: HandleAtomic();
     default: begin
         unique casez (current_insn[15:0])
             /*`C_LWSP: begin
@@ -276,5 +277,77 @@ function void HandleStore();
     do_store <= 1;
     write_to_rd <= 0;
 endfunction
+
+task automatic HandleAtomic();
+    if(is_valid)
+        HandleAtomic2();
+    else begin
+        // TODO: error
+    end
+endtask
+
+task automatic HandleAtomic2();
+    unique case(func5)
+    `LOAD_RESERVED: begin
+        do_load <= 1;
+        res_set_valid <= 1;
+        reseravtion_set <= rs1_v;
+        write_to_rd <= 1;
+    end
+    `STORE_CONDITIONAL: begin
+        if(res_set_valid_equals) begin
+            do_store <= 1;
+            write_value <= rs2_v;
+            out_val <= 0;
+        end else begin
+            out_val <= 1;
+            FailedSC <= 1;
+        end
+        write_to_rd <= 1;
+        res_set_valid <= 0;
+    end
+    default: HandleAMO();
+    endcase
+
+    DataSize <= is_wide ? 32 : 64;
+    eff_addr <= rs1_v;
+endtask
+
+task automatic HandleAMO();
+    // TODO: check if func5 is actually a valid AMO opcode
+    do_load <= 1;
+endtask
+
+task automatic HandleAtomicFinish();
+    unique case(func5)
+    `LOAD_RESERVED: out_val <= is_wide ? {{32{read_value[31]}}, read_value[31:0] } : read_value;
+    `STORE_CONDITIONAL: begin end
+    default: HandleAMOFinish();
+    endcase
+endtask
+
+task automatic HandleAMOFinish();
+DataSize <= is_wide ? 32 : 64;
+eff_addr <= rs1_v;
+do_store <= 1;
+out_val <= v1;
+write_to_rd <= 1;
+    unique case (func5)
+    `AMOSWAP: begin write_value <= v2; end
+    `AMOADD: write_value <= v1 + v2; // TODO: proper WIDE sign extension
+    `AMOAND: write_value <= v1 & v2;
+    `AMOOR: write_value <= v1 | v2;
+    `AMOXOR: write_value <= v1 ^ v2;
+
+
+    `AMOMAX: write_value <= comp_val[0] ? v1 : v2;
+    `AMOMAXU: write_value <= comp_val[1] ? v1 : v2;
+    `AMOMIN: write_value <= comp_val[2] ? v1 : v2;
+    `AMOMINU: write_value <= comp_val[3] ? v1 : v2;
+    default: begin end // TODO: exception
+    endcase
+
+endtask
+
 
 endmodule
