@@ -1,5 +1,9 @@
 module BranchUnit(clock, current_insn, reg1, reg2, reset, PC, new_PC, new_Rd, write_rd, done, illegal_insn, clear_illegal);
-`include "Defines.v"
+`ifdef VERILATOR
+    `include "Defines.v"
+`else
+    `include "../Defines.v"
+`endif
 input wire clock;
 input wire [31 : 0] current_insn;
 input wire reset;
@@ -104,8 +108,13 @@ always @(posedge clock) begin
     endcase
 end
 
+logic[63:0] tmp1;
+always_comb begin
+    tmp1 = {reg1 + i_imm};
+end
+
 function void HandleJALR();
-    new_PC <= {{reg1 + i_imm}[63:1], 1'b0};
+    new_PC <= {tmp1[63:1], 1'b0};
     new_Rd <= Pc_next;
     done <= 1;
     write_rd <= 1;

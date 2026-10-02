@@ -7,14 +7,16 @@ output reg[7:0] recieve,
 output reg recv_data_ready
 );
 
-parameter [9:0] CYCLES_PER_BIT = 80_000_000/3000000;
+parameter [9:0] CYCLES_PER_BIT = 33; //100_000_000/3_000_000;
 
 reg[7:0] data_recv = 0;
 reg[9:0] recv_cntr = 0;
 reg recieving = 0;
 reg[3:0] recv_current_bit = 0;
 
+(* ASYNC_REG = "true" *)
 reg rx1 = 1;
+(* ASYNC_REG = "true" *)
 reg rx2 = 1;
 
 always_ff @(posedge clock) begin
@@ -22,6 +24,7 @@ always_ff @(posedge clock) begin
         recv_cntr <= 0;
         recieving <= 0;
         recv_data_ready <= 0;
+        recv_current_bit <= 0;
     end
     else begin
         rx1 <= rx;

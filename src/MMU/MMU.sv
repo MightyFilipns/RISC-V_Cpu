@@ -1,5 +1,10 @@
 module MMU(clock, current_insn, rs1_v, rs2_v, do_load, do_store, eff_addr, read_value, DataSize, write_value, reset, load_done, out_val, done, write_to_rd, illegal_insn, clear_illegal, store_done);
-`include "Defines.v"
+`ifdef VERILATOR
+    `include "Defines.v"
+`else
+    `include "../Defines.v"
+`endif
+
 input wire clock;
 input wire [31 : 0] current_insn;
 input wire [`REGLEN : 0] rs1_v;
@@ -20,6 +25,15 @@ input wire clear_illegal;
 input wire store_done;
 //import Atomic::*;
 
+initial do_store = 0;
+initial out_val = 0;
+initial eff_addr = 0;
+initial do_load = 0;
+initial DataSize = 0;
+initial done = 0;
+initial write_value = 0;
+initial write_to_rd = 0;
+initial illegal_insn = 0;
 
 reg [63:0] i_imm = 0;//{{52{current_insn[31]}}, current_insn[31:20] };
 reg [63:0] s_imm = 0;//{{52{current_insn[31]}}, current_insn[31:25],  current_insn[11:7]};
@@ -59,7 +73,6 @@ typedef enum bit[2:0]
 } Atomic_state_e;
 
 Atomic_state_e atc_state = Atomic_idle;
-
 
 always @(posedge clock) begin
     if(done) begin

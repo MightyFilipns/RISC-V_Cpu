@@ -25,7 +25,7 @@ module TLB(
 reg [8:0] flush_cntr = 0;
 reg in_flush = 0;
 
-wire [35:0] dout;
+reg [35:0] dout;
 wire [35:0] din;
 
 reg [26:0] phy_addr_int = 0;
@@ -42,7 +42,7 @@ wire TLB_W = dout[35];
 
 wire [8:0] VA_INDEX = va[20:12];
 
-wire [13:0] AD = {(in_flush ? flush_cntr : VA_INDEX), 5'b01111};
+wire [8:0] AD = (in_flush ? flush_cntr : VA_INDEX);
 
 assign flushing = in_flush;
 assign phys_addr = {8'd0, 29'd0, phy_addr_int};
@@ -52,6 +52,8 @@ assign din[32:18] = write_ppn[14:0];
 assign din[33] = exe_p;
 assign din[34] = read_p;
 assign din[35] = write_p;
+
+reg [35:0] mem [0:511];
 
 `define IMPLICATE(a, b) (~a | b)
 
@@ -72,9 +74,14 @@ always_ff @(posedge clock) begin
                 `IMPLICATE(fetch, TLB_X));
 
     phy_addr_int <= {PHY_ADDR, va[11:0]};
+    
+    if (wre) begin
+        mem[AD] <= in_flush ? 36'b0 : din[35:0];
+    end
+    dout <= mem[AD];
 end
 
-
+/*
 SPX9 #(.READ_MODE(1'b0), .WRITE_MODE(2'b00), .BIT_WIDTH(36), .BLK_SEL(3'b000), .RESET_MODE("SYNC") ) spx9_inst_0 (
     .DO(dout[35:0]),
     .CLK(clock),
@@ -86,5 +93,5 @@ SPX9 #(.READ_MODE(1'b0), .WRITE_MODE(2'b00), .BIT_WIDTH(36), .BLK_SEL(3'b000), .
     .AD(AD),
     .DI(in_flush ? 36'b0 : din[35:0])
 );
-
+*/
 endmodule

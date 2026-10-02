@@ -1,6 +1,10 @@
 module CSR_Handler(clock, val1, current_insn, illegal_insn, clear_illegal, reset, current_privilege, insn_retired, read_csr, write_rd, done, new_pc, current_pc, use_new_pc, SATP_o, SATP_update, SUM, MXR, raise_exe, exe_code, interrupt_pending, exe_interrupt,
 mtime_o, mtimecmp_o, mtimecmp_new_val, write_mtimecmp, reset_mod, trap_value, MPRV, do_flush, s_interrupt);
-`include "Defines.v"
+`ifdef VERILATOR
+    `include "Defines.v"
+`else
+    `include "../Defines.v"
+`endif
 input wire clock;
 input wire [63:0] val1;
 input wire [31 : 0] current_insn;

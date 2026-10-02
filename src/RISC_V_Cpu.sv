@@ -314,7 +314,7 @@ task automatic RaiseExe(input logic [5:0] code);
 endtask
 
 always @(posedge clock) begin
-    if (do_store_main) begin
+    if (store_done) begin
         do_store_main <= 0;
     end
     if (load_done) begin
@@ -557,7 +557,7 @@ always @(posedge clock) begin
         else if(use_new_mret_pc)
             PC <= new_pc_mret;
         else
-            PC <= current_insn[1:0] == 2'b11 ? PC + 4 : PC + 2;
+            PC <=  PC + 4; //current_insn[1:0] == 2'b11 ? PC + 4 : PC + 2;
         state <= Fetch;
 
         if (interrupt_pending) begin

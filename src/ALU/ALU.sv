@@ -2,7 +2,11 @@
 
 // TODO: add 32bit mode
 module CPU_ALU(clk, val1, val2, val1_signed, val2_signed, outval, operation, done, reset, return_32bit, return_high_bits);
-`include "Defines.v"
+`ifdef VERILATOR
+    `include "Defines.v"
+`else
+    `include "../Defines.v"
+`endif
 
 input wire clk;
 input wire [63:0] val1;
@@ -239,6 +243,20 @@ reg flag2;
 reg flag3;
 reg flag4;
 
+logic [127:0] quotient_full1;
+logic [127:0] remainder_full1;
+
+logic [127:0] quotient_full2;
+logic [127:0] remainder_full2;
+
+always_comb begin
+    quotient_full1  = (quotient_temp - (~quotient_temp)) - 1;
+    remainder_full1 = (remainder_temp + denominator_reg) >>> 64;
+    
+    quotient_full2 = {(quotient_temp - (~quotient_temp))};
+    remainder_full2 = {remainder_temp >> 64};
+end
+
 task automatic DIV_MOD(input do_mod);
     reg do_div = 0;
     case(div_state)
@@ -316,12 +334,12 @@ task automatic DIV_MOD(input do_mod);
         end
         div_St3: begin
             if (remainder_temp < 0) begin
-                quotient <= {(quotient_temp - (~quotient_temp))-1}[63:0];
-                remainder <= {(remainder_temp + denominator_reg) >>> 64}[63:0];
+                quotient <= quotient_full1[63:0];
+                remainder <= remainder_full1[63:0];
             end
             else begin
-                quotient <= {(quotient_temp - (~quotient_temp))}[63:0];
-                remainder <= {remainder_temp >> 64}[63:0];
+                quotient <= quotient_full2[63:0];
+                remainder <= remainder_full2[63:0];
             end
             div_state <= div_St4;
         end

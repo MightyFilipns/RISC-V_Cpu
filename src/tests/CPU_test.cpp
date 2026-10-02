@@ -23,10 +23,10 @@ namespace fs = std::filesystem;
 #include "/usr/share/verilator/include/verilated.h"
 #include "/usr/share/verilator/include/verilated_funcs.h"
 #include "/usr/share/verilator/include/verilated_vcd_c.h"
-#include "/home/Filip/.config/Code-OSS/User/workspaceStorage/f1c450fb8d77d404d259361fc841af19/teros-technology.teroshdl/teroshdl/RISCV_CPU_20260609192439_933d291de82f3a17/VRISC_V_Cpu.h"
-#include "/home/Filip/.config/Code-OSS/User/workspaceStorage/f1c450fb8d77d404d259361fc841af19/teros-technology.teroshdl/teroshdl/RISCV_CPU_20260609192439_933d291de82f3a17/VRISC_V_Cpu___024root.h"
-//#include "VRISC_V_Cpu.h"
-//#include "VRISC_V_Cpu___024root.h"
+//#include "/home/Filip/.config/Code-OSS/User/workspaceStorage/f1c450fb8d77d404d259361fc841af19/teros-technology.teroshdl/teroshdl/RISCV_CPU_20260609192439_933d291de82f3a17/VRISC_V_Cpu.h"
+//#include "/home/Filip/.config/Code-OSS/User/workspaceStorage/f1c450fb8d77d404d259361fc841af19/teros-technology.teroshdl/teroshdl/RISCV_CPU_20260609192439_933d291de82f3a17/VRISC_V_Cpu___024root.h"
+#include "VRISC_V_Cpu.h"
+#include "VRISC_V_Cpu___024root.h"
 using namespace std;
 
 constexpr int mem_size = 128*1024*1024;
@@ -303,9 +303,8 @@ bool RunTest(const char * str, bool do_trace)
 			}
 		}
 /*
-		if (tb->rootp->RISC_V_Cpu__DOT__PC == 0x1164fe)
+		if (tb->rootp->RISC_V_Cpu__DOT__PC == 0xffffffff8062d758)
 		{
-			cout << "sbi_hang" << endl;
 			break;
 		}
 
@@ -313,13 +312,13 @@ bool RunTest(const char * str, bool do_trace)
 		{
 			max_dump = 0;
 		}
-
-		if (do_trace && (8'969'128 - 500'000) < cycle && max_dump < 550'000)
+*/
+		if (do_trace /*&& (204'823'372 - 1'000) < cycle */&& max_dump < 550'000)
 		{
 			m_trace->dump(cycle);
 			max_dump++;
 		}
-*/
+
 		if (has_printed && !ts)
 			has_printed = false;
 

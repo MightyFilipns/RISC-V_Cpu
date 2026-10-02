@@ -1,32 +1,33 @@
 parameter DM_BITS          =       2; // Set this parameter to control how many Data Mask bits are used
-parameter ADDR_BITS        =      13; // MAX Address Bits
-parameter ROW_BITS         =      13; // Set this parameter to control how many Address bits are used
-parameter COL_BITS         =      10; // Set this parameter to control how many Column bits are used
+parameter ADDR_BITS        =      14; // MAX Address Bits
+//parameter ROW_BITS         =      14; // Set this parameter to control how many Address bits are used
+//parameter COL_BITS         =      10; // Set this parameter to control how many Column bits are used
 parameter DQ_BITS          =      16; // Set this parameter to control how many Data bits are used       **Same as part bit width**
 parameter DQS_BITS         =       2; // Set this parameter to control how many Dqs bits are used
 parameter BA_BITS          =       3;
 
 module CPU_top(
-    input wire clock,
+    input wire board_clock,
 
-    output wire  ck,
-    output wire  ck_n,
-    output wire  cke,
-    output wire  rst_n,
+    output wire  ddr3_ck_n,
+    output wire  ddr3_ck_p,
+    output wire  ddr3_cke,
+    output wire  ddr3_reset_n,
 
-    output wire  cs_n,
-    output wire  ras_n,
-    output wire  cas_n,
-    output wire  we_n,
+    output wire  ddr3_cs_n,
+    output wire  ddr3_ras_n,
+    output wire  ddr3_cas_n,
+    output wire  ddr3_we_n,
 
-    inout   [DM_BITS-1:0]   dm_tdqs,
-    output wire  [BA_BITS-1:0]   ba,
-    output wire  [ADDR_BITS-1:0] addr,
-    inout   [DQ_BITS-1:0]   dq,
+    output   [DM_BITS-1:0]   ddr3_dm,
+    output wire  [BA_BITS-1:0]   ddr3_ba,
+    output wire  [ADDR_BITS-1:0] ddr3_addr,
+    inout   [DQ_BITS-1:0]   ddr3_dq,
 
-    inout   [DQS_BITS-1:0]  dqs,
-    inout   [DQS_BITS-1:0]  dqs_n,
-    output wire  odt,
+    inout   [DQS_BITS-1:0]  ddr3_dqs_p,
+    inout   [DQS_BITS-1:0]  ddr3_dqs_n,
+    output wire  ddr3_odt,
+    
     input wire RX,
     output wire TX,
 
@@ -36,12 +37,11 @@ module CPU_top(
     input wire uart_enable,
 
     input wire debug_btn,
-    input wire debug_btn2,
-    input wire do_break,
+    //input wire debug_btn2,
 
-    output wire tx_out,
-    output wire recv_dbg,
-    output wire recv_dbg2
+    output wire tx_out
+    //output wire recv_dbg,
+    //output wire recv_dbg2
 );
 
 // 320 MHz
@@ -61,8 +61,8 @@ wire do_load;
 wire [7:0] DataSize;
 
 assign tx_out = RX;
-assign recv_dbg = TX;
-assign recv_dbg2 = 0;
+//assign recv_dbg = TX;
+//assign recv_dbg2 = 0;
 
 reg interrupts_enabled = 0;
 reg do_break_deb = 0;
@@ -71,41 +71,42 @@ wire [7:0] recv_data;
 reg cpu_enable_deb = 0;
 reg cntrl_reset = 0;
 
-reg [4:0] flush_cntr = 0;
+ reg [4:0] flush_cntr = 0;
 
-wire ddr_rst;
 wire init_calib_complete;
 
-reg [26:0] cmd_addr = 0;
+reg [27:0] app_addr = 0;
 
 reg [127:0] data_temp = 0;
-reg [15:0] wr_data_mask = 0;
-wire [127:0] wr_data = data_temp; //(ram_data == DataTrans ? data_temp : (128'(write_value) << (8'(eff_addr[3:0]) << 3)));
-reg wr_data_en = 0;
-reg wr_data_end = 0;
-wire wr_data_rdy;
+reg [15:0] app_wdf_mask = 0;
+wire [127:0] app_wdf_data = data_temp; //(ram_data == DataTrans ? data_temp : (128'(write_value) << (8'(eff_addr[3:0]) << 3)));
+reg app_wdf_wren = 0;
+reg app_wdf_end = 0;
+wire app_wdf_rdy;
 
-wire rd_data_valid;
-wire [127:0] rd_data;
-wire rd_data_end;
+wire app_rd_data_valid;
+wire [127:0] app_rd_data;
+wire app_rd_data_end;
 
 wire sr_ack;
 wire ref_ack;
+wire app_zq_ack;
+wire [11:0] dev_temp;
+wire mem_ui_rst;
 
 wire pll_lock;
 
 reg [22:0] bounce_cntr = 5000000;
 
 reg dbg_btn_val = 0;
-reg interrupt_enable_btn = 1;
 
 reg [23:0] cntr2 = 10000000;
 
-wire cmd_ready;
+wire app_rdy;
 `define READ 1
 `define WRITE 0
-reg [2:0] cmd;
-reg cmd_en = 0;
+reg [2:0] app_cmd;
+reg app_en = 0;
 
 reg load_waiting = 0;
 
@@ -126,7 +127,7 @@ typedef enum bit[3:0]
 ram_data_state_e ram_data = Waiting;
 
 assign ledout = ~(ram_data == Waiting);
-assign ledout2 = ~0;
+assign ledout2 = cpu_enable_deb;
 
 logic [15:0] temp_data_mask; 
 
@@ -140,6 +141,11 @@ wire cache_hit;
 reg update_cache = 0;
 
 wire cache_data;
+
+(* ASYNC_REG = "true" *)
+reg cr1 = 1;
+(* ASYNC_REG = "true" *)
+reg cr2 = 1;
 
 RISC_V_Cpu cpu(
     .clock(controller_clock),
@@ -159,25 +165,36 @@ RISC_V_Cpu cpu(
 UART_read uart_data(
     .clock(controller_clock),
     .rx(RX),
-    .reset(cntrl_reset),
+    .reset(cr2),
     .recieve(recv_data),
     .recv_data_ready(recv_data_ready)
 );
 
-Gowin_rPLL main_pll(
-    .clkout(chip_clock), //output clkout
-    .lock(pll_lock), //output lock
-    .clkoutd(main_clock), //output clkoutd
-    .clkin(clock) //input clkin
-);
+clk_wiz_0 plls
+ (
 
-always_ff @(posedge main_clock) begin
-    if(bounce_cntr == 0) begin
+   .mig_ref(main_clock),
+   .resetn(uart_enable),
+   .clk_in1(board_clock)
+ );
+
+reg terminal = 0;
+
+(* ASYNC_REG = "true" *)
+reg ue1 = 1;
+(* ASYNC_REG = "true" *)
+reg ue2 = 1;
+
+always_ff @(posedge board_clock) begin
+    terminal <= (bounce_cntr == 23'd1);
+    
+    ue1 <= uart_enable;
+    ue2 <= ue1;
+    
+    if(terminal) begin
         bounce_cntr <= 5000000;
-        cntrl_reset <= uart_enable;
+        cntrl_reset <= ue2;
         dbg_btn_val <= debug_btn;
-        interrupt_enable_btn <= debug_btn2;
-        cpu_enable_deb <= cpu_enable;
     end else begin
         bounce_cntr <= bounce_cntr - 23'b1;
     end
@@ -214,46 +231,89 @@ DataCache data_cache(
 );
 */
 task automatic HandleRead();
-    if(!load_waiting) begin
-        cmd <= `READ;
-        cmd_en <= 1;
-        cmd_addr <= 27'(eff_addr >> 1);
+    if(!load_waiting && app_rdy) begin
+        app_cmd <= `READ;
+        app_en <= 1;
+        app_addr <= 27'(eff_addr >> 1);
         load_waiting <= 1;
-    end else if(rd_data_end) begin
+    end
+    if(app_en && app_rdy) begin
+        app_en <= 0;
+    end
+    if(app_rd_data_valid) begin
         load_waiting <= 0;
-        cmd_en <= 0;
-        read_value <= eff_addr[0] ? (rd_data[63:0] >> 8) : rd_data[63:0];
+        read_value <= eff_addr[0] ? (app_rd_data[63:0] >> 8) : app_rd_data[63:0];
         load_done <= 1;
-        cool_down <= 4;
-    end else begin
-        cmd_en <= 0;
+        cool_down <= 5;
     end
 endtask
 
-always_ff @(posedge controller_clock) begin
+(* ASYNC_REG = "true" *)
+reg ce1 = 1;
+(* ASYNC_REG = "true" *)
+reg ce2 = 1;
 
-    if(cmd_ready & init_calib_complete) begin
-        if(do_store & wr_data_rdy & cool_down == 0) begin
-            cmd <= `WRITE;
-            cmd_addr <= 27'(eff_addr >> 1);
-            cmd_en <= 1;
-            wr_data_en <= 1;
-            wr_data_end <= 1;
-            store_done <= 1;
-            wr_data_mask <= ~temp_data_mask;
-            cool_down <= 4;
-            data_temp <= (128'(write_value) << (8'(eff_addr[3:0]) << 3));
-        end else
-        if(do_load & cool_down == 0) begin
-            HandleRead();
-        end else begin
-            if(ram_data == Waiting) begin
-                cmd_en <= 0;
-                wr_data_en <= 0;
-                wr_data_end <= 0;
-                load_done <= 0;
-                store_done <= 0;
+reg schd_write = 0;
+
+reg write_done = 0;
+
+always_ff @(posedge controller_clock) begin
+    //if(!(cmd_ready & init_calib_complete) && recv_data_ready)
+       // data_fail <= 1;
+
+    ce1 <= cpu_enable;
+    ce2 <= ce1;
+
+    cr1 <= cntrl_reset;
+    cr2 <= cr1;
+
+    if(~ce2) begin
+       cpu_enable_deb <= 1;
+    end
+
+    
+    if (recv_data_ready && (ram_data == DataTrans)) begin
+        data_cntr_reg <= data_cntr_reg - 1;
+        data_temp <= (data_temp >> 8) | (recv_data << 120);
+        flush_cntr <= flush_cntr - 5'b1;
+    end
+
+    if(init_calib_complete) begin
+        if(do_store) begin
+            if(!schd_write && (cool_down == 0)) begin
+                app_wdf_wren <= 1;
+                app_wdf_end <= 1;
+                app_wdf_mask <= ~temp_data_mask;
+                data_temp <= (128'(write_value) << (8'(eff_addr[3:0]) << 3));
+                schd_write <= 1;
+            end else begin
+                app_wdf_wren <= 0;
+                app_wdf_end <= 0;
             end
+        
+            if(app_rdy && app_en) begin
+                store_done <= 1;
+                app_en <= 0;
+                schd_write <= 0;
+                cool_down <= 7;
+                write_done <= 0;
+            end
+            else if(app_rdy && (cool_down == 0) && !write_done) begin
+                app_cmd <= `WRITE;
+                app_addr <= 28'(eff_addr >> 1);
+                app_en <= 1;
+                write_done <= 1;
+            end
+        end
+        else if(do_load & cool_down == 0) begin
+            HandleRead();
+        end
+        else if(ram_data == Waiting) begin
+            app_en <= 0;
+            app_wdf_wren <= 0;
+            app_wdf_end <= 0;
+            load_done <= 0;
+            store_done <= 0;
         end
 
         if (cool_down != 0) begin
@@ -285,86 +345,99 @@ always_ff @(posedge controller_clock) begin
                 data_cntr_reg[31:24] <= recv_data;
                 ram_data <= DataTrans;
                 flush_cntr <= 16;
-                cmd <= `WRITE;
-                cmd_addr <= 26'hFF7F8;
+                app_cmd <= `WRITE;
+                app_addr <= 26'hFF7F8;
             end
             DataTrans: begin
-                if (data_cntr_reg == 0) begin
-                    ram_data <= Waiting;
-                end else begin
-                    if (recv_data_ready) begin
-                        data_cntr_reg <= data_cntr_reg - 1;
-                        data_temp <= (data_temp >> 8) | (recv_data << 120);
-                        flush_cntr <= flush_cntr - 5'b1;
+                if(flush_cntr == 0) begin
+                    flush_cntr <= 16;
+                    schd_write <= 1;
+                    app_addr <= app_addr + 8;
+                    // We assume that the FIFO can accept data at anytime
+                    app_wdf_wren <= 1;
+                    app_wdf_end <= 1;
+                end
+                if(schd_write) begin
+                    app_wdf_wren <= 0;
+                    app_wdf_end <= 0;
+                    if(app_rdy) begin
+                        app_en <= 1;
+                        schd_write <= 0;
                     end
                 end
-                if (flush_cntr == 0) begin
-                    flush_cntr <= 16;
-                    cmd_addr <= cmd_addr + 8;
-                    cmd_en <= 1;
-                    wr_data_en <= 1;
-                    wr_data_end <= 1;
-                    //xor_bfr <= xor_bfr ^ data_temp;
-                end else begin
-                    cmd_en <= 0;
-                    wr_data_en <= 0;
-                    wr_data_end <= 0;
+                if(app_en && app_rdy) begin
+                    app_en <= 0;
+                    if (data_cntr_reg == 0) begin
+                        ram_data <= Waiting;
+                    end
                 end
             end
             default: begin $display("UNREACHABLE"); /*$finish();*/ end
         endcase
     end else
-        cmd_en <= 0;
+        app_en <= 0;
 end
 
-DDR3_Memory_Interface_Top mem(
-		.clk(main_clock), //input clk
-		.memory_clk(chip_clock), //input memory_clk
-		.pll_lock(pll_lock), //input pll_lock
-		.rst_n(cntrl_reset), //input rst_n
-		.clk_out(controller_clock), //output clk_out
-		.ddr_rst(ddr_rst), //output ddr_rst
-		.init_calib_complete(init_calib_complete), //output init_calib_complete
 
-		.cmd_ready(cmd_ready), //output cmd_ready
-		.cmd(cmd), //input [2:0] cmd
-		.cmd_en(cmd_en), //input cmd_en
-		.addr(cmd_addr), //input [26:0] addr
-
-		.wr_data_rdy(wr_data_rdy), //output wr_data_rdy
-		.wr_data(wr_data), //input [127:0] wr_data
-		.wr_data_en(wr_data_en), //input wr_data_en
-		.wr_data_end(wr_data_end), //input wr_data_end
-		.wr_data_mask(wr_data_mask), //input [15:0] wr_data_mask
-
-		.rd_data(rd_data), //output [127:0] rd_data
-		.rd_data_valid(rd_data_valid), //output rd_data_valid
-		.rd_data_end(rd_data_end), //output rd_data_end
-
-		.sr_req(1'b0), //input sr_req
-		.ref_req(1'b0), //input ref_req
-		.sr_ack(sr_ack), //output sr_ack
-		.ref_ack(ref_ack), //output ref_ack
-
-		.burst(1'b0), //input burst
-
-
-		.O_ddr_addr(addr), //output [13:0] O_ddr_addr
-		.O_ddr_ba(ba), //output [2:0] O_ddr_ba
-		.O_ddr_cs_n(cs_n), //output O_ddr_cs_n
-		.O_ddr_ras_n(ras_n), //output O_ddr_ras_n
-		.O_ddr_cas_n(cas_n), //output O_ddr_cas_n
-		.O_ddr_we_n(we_n), //output O_ddr_we_n
-		.O_ddr_clk(ck), //output O_ddr_clk
-		.O_ddr_clk_n(ck_n), //output O_ddr_clk_n
-		.O_ddr_cke(cke), //output O_ddr_cke
-		.O_ddr_odt(odt), //output O_ddr_odt
-		.O_ddr_reset_n(rst_n), //output O_ddr_reset_n
-		.O_ddr_dqm(dm_tdqs), //output [1:0] O_ddr_dqm
-		.IO_ddr_dq(dq), //inout [15:0] IO_ddr_dq
-		.IO_ddr_dqs(dqs), //inout [1:0] IO_ddr_dqs
-		.IO_ddr_dqs_n(dqs_n) //inout [1:0] IO_ddr_dqs_n
-);
-
+ddr3_mem_controller u_ddr3_mem_controller
+      (
+       
+       
+// Memory interface ports
+       .ddr3_addr                      (ddr3_addr),
+       .ddr3_ba                        (ddr3_ba),
+       .ddr3_cas_n                     (ddr3_cas_n),
+       .ddr3_ck_n                      (ddr3_ck_n),
+       .ddr3_ck_p                      (ddr3_ck_p),
+       .ddr3_cke                       (ddr3_cke),
+       .ddr3_ras_n                     (ddr3_ras_n),
+       .ddr3_we_n                      (ddr3_we_n),
+       .ddr3_dq                        (ddr3_dq),
+       .ddr3_dqs_n                     (ddr3_dqs_n),
+       .ddr3_dqs_p                     (ddr3_dqs_p),
+       .ddr3_reset_n                   (ddr3_reset_n),
+       .init_calib_complete            (init_calib_complete),
+      
+       .ddr3_cs_n                      (ddr3_cs_n),
+       .ddr3_dm                        (ddr3_dm),
+       .ddr3_odt                       (ddr3_odt),
+// Application interface ports
+       .app_addr                       (app_addr),
+       .app_cmd                        (app_cmd),
+       .app_en                         (app_en),
+       
+       .app_wdf_data                   (app_wdf_data),
+       .app_wdf_end                    (app_wdf_end),
+       .app_wdf_wren                   (app_wdf_wren),
+       
+       .app_rd_data                    (app_rd_data),
+       .app_rd_data_end                (app_rd_data_end),
+       .app_rd_data_valid              (app_rd_data_valid),
+       
+       .app_rdy                        (app_rdy),
+       .app_wdf_rdy                    (app_wdf_rdy),
+       
+       .app_sr_req                     (1'b0),
+       .app_ref_req                    (1'b0),
+       .app_zq_req                     (1'b0),
+       
+       .app_sr_active                  (sr_ack),
+       .app_ref_ack                    (ref_ack),
+       .app_zq_ack                     (app_zq_ack),
+       
+       .ui_clk                         (controller_clock),
+       .ui_clk_sync_rst                (mem_ui_rst),
+      
+       .app_wdf_mask                   (app_wdf_mask),
+      
+       
+// System Clock Ports
+       .sys_clk_i                       (main_clock),
+// Reference Clock Ports
+       //.clk_ref_i                      (main_clock),
+       .device_temp                    (dev_temp),
+       
+       .sys_rst                        (cntrl_reset)
+       );
 
 endmodule

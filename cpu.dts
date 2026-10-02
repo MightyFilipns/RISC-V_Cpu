@@ -31,7 +31,7 @@
         #address-cells = <1>;
         #size-cells = <0>;
 
-        timebase-frequency = <80000000>;
+        timebase-frequency = <100000000>;
 
         cpu@0 {
             reg = <0>;
@@ -42,7 +42,7 @@
             mmu-type = "riscv,sv39";
             riscv,isa-base = "rv64i";
             riscv,isa-extensions = "i", "m", "a", "s", "u", "zicsr", "zicntr", "sstc";
-            clock-frequency = <80000000>;
+            clock-frequency = <100000000>;
 
             cpu0_intc: interrupt-controller {
                 compatible = "riscv,cpu-intc";
@@ -71,9 +71,9 @@
     };
     
     serial@10000000 {
-        compatible = "ns16550a";
+        compatible = "ns16550";
         reg = <0x10000000 0x10>;
-        clock-frequency = <80000000>;
+        clock-frequency = <100000000>;
         current-speed = <115200>;
         no-loopback-test;
         interrupt-parent = <&plic>;

@@ -2,7 +2,11 @@
 // `define REGLEN `XLEN - 1
 
 module ALU_handler(clock, current_insn,/* reg_index1, reg_index2,*/ reg1, reg2, reset, PC, /*out_reg,*/ to_write, write_to_rd, done, illegal_insn, clear_illegal);
-`include "Defines.v"
+`ifdef VERILATOR
+    `include "Defines.v"
+`else
+    `include "../Defines.v"
+`endif
 input wire clock;
 input wire [31 : 0] current_insn;
 output reg [`REGLEN : 0] to_write;

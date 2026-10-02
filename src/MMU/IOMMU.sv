@@ -398,6 +398,15 @@ always_ff @(posedge clock) begin
         trans_empty <= 1;
         data_aval <= 0;
 
+        do_load_out <= 0;
+        do_store_out <= 0;
+        load_done_out <= 0;
+        store_done_out <= 0;
+        
+        
+        mtimecmp_new_val <= 0;
+        write_mtimecmp <= 0;
+
         THR <= 0;
         DLL <= 0;
         DLM <= 0;
