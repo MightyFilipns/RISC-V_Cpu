@@ -12,10 +12,16 @@ output reg recv_data_ready,
 output wire can_send
 );
 
+`ifdef VERILATOR
+parameter QUICK_TRANS = 1;
+`else
+parameter QUICK_TRANS = 0;
+`endif
+
 parameter [9:0] CYCLES_PER_BIT = 10'(100_000_000/115200);
 
 reg[9:0] cntr;
-reg is_sending;
+reg is_sending = 0;
 reg[3:0] current_bit;
 
 reg[7:0] data_to_send;
@@ -107,6 +113,12 @@ task automatic DoSending();
         tx <= data_to_send[current_bit - 1];
         current_bit <= current_bit + 1;
     end else if (current_bit == 9) begin
+        tx <= 1;
+        current_bit <= 0;
+        is_sending <= 0;
+    end
+
+    if(QUICK_TRANS) begin
         tx <= 1;
         current_bit <= 0;
         is_sending <= 0;

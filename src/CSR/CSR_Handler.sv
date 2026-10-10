@@ -17,7 +17,7 @@ output reg [`REGLEN : 0] read_csr;
 output reg done;
 output reg write_rd;
 input wire[63:0] current_pc;
-output reg[63:0] new_pc;
+output wire [63:0] new_pc;
 output reg use_new_pc;
 output wire [63:0] SATP_o;
 output reg SATP_update;
@@ -46,13 +46,14 @@ input wire s_interrupt;
 
 reg[63:0] val1_local = 0;
 reg[2:0] f3 = 0; //current_insn[14:12];
-wire[63:0] uimm = {{58{1'b0}}, current_insn[20:15]};
+wire[63:0] uimm = {{59{1'b0}}, current_insn[19:15]};
 wire[4:0] rs1 = current_insn[19:15];
 wire[4:0] rd = current_insn[11:7];
 
 `define MPRV 17
 
-`define DEF_CSR(name, ID) reg [`REGLEN:0] name; localparam name``_ID = ID;
+`define DEF_CSR(name, ID) reg [`REGLEN:0] name = 0; localparam name``_ID = ID;
+`define DEF_CSR_L(name, ID, L) reg [L-1:0] name = 0; localparam name``_ID = ID;
 `define DEF_CSR_SHADOW(name, ID) localparam name``_ID = ID;
 `define RET_CSR(name) name``_ID: v <= name;
 
@@ -63,13 +64,17 @@ wire[4:0] rd = current_insn[11:7];
 `define WRT_CSR(name) name``_ID: WriteTo``name``(inp);
 `define WRT_CSR_ZERO(name) name``_ID: begin end
 
-reg [63:0] MTIME;
-reg [63:0] MTIMECMP;
+reg [63:0] MTIME = 0;
+reg [63:0] MTIMECMP = 64'hFFFF_FFFF_FFFF_FFFF;
+
+reg [38:0] new_pc_r = 0;
+assign new_pc = {{25{new_pc_r[38]}}, new_pc_r};
 
 // U mode CSRS
+/*
 `DEF_CSR(FCSR, 'h003)
 localparam FRM_ID = 'h002;
-localparam FFLAGS_ID = 'h001;
+localparam FFLAGS_ID = 'h001;*/
 `DEF_CSR_SHADOW(TIME, 'hC01)
 `DEF_CSR_SHADOW(CYCLE, 'hC00)
 `DEF_CSR_SHADOW(INSTRET, 'hC02)
@@ -77,39 +82,50 @@ localparam FFLAGS_ID = 'h001;
 `DEF_CSR_SHADOW(SIP, 'h144)
 `DEF_CSR_SHADOW(SIE, 'h104)
 
+// MISA: read-only constant
+localparam        MISA_ID = 'h301;
+localparam [63:0] MISA_v  = (64'd2 << 62)   // MXL = 2 (64-bit)
+                          | (64'd1 << 0)    // A
+                          | (64'd1 << 8)    // I
+                          | (64'd1 << 12)   // M
+                          | (64'd1 << 18)   // S (supervisor)
+                          | (64'd1 << 20);  // U (user)
+                          // | (64'd1 << 2) // C, when implemented
+
 // M mode CSRs
-`DEF_CSR(MISA, 'h301)
+//`DEF_CSR(MISA, 'h301)
 `DEF_CSR(MVENDORID, 'hF11)
 `DEF_CSR(MARCHID, 'hF12)
 `DEF_CSR(MIMPID, 'hF13)
 `DEF_CSR(MHARTID, 'hF14)
 `DEF_CSR(MSTATUS, 'h300)
-`DEF_CSR(MTVEC, 'h305)
-`DEF_CSR(MEDELEG, 'h302)
-`DEF_CSR(MIDELEG, 'h303)
+`DEF_CSR_L(MTVEC, 'h305, 39) // 39
+`DEF_CSR_L(MEDELEG, 'h302, 19) // 19
+`DEF_CSR_L(MIDELEG, 'h303, 11) // 11
 `DEF_CSR(MIP, 'h344)
 `DEF_CSR(MIE, 'h304)
 // `DEF_CSR(MCYCLE, 'hB00)
 `DEF_CSR_SHADOW(MCYCLE, 'hB00)
 `DEF_CSR(MINSTRET, 'hB02)
 `DEF_CSR(MCOUNTEREN, 'h306)
-`DEF_CSR(MCOUNTINHIBIT, 'h320)
+`DEF_CSR_SHADOW(MCOUNTINHIBIT, 'h320)
 `DEF_CSR(MSCRATCH, 'h340)
-`DEF_CSR(MEPC, 'h341)
-`DEF_CSR(MCAUSE, 'h342)
-`DEF_CSR(MTVAL, 'h343)
+`DEF_CSR_L(MEPC, 'h341, 39) // 39
+`DEF_CSR_L(MCAUSE, 'h342, 6) // 6
+
+`DEF_CSR_L(MTVAL, 'h343, 39) // 39
 `DEF_CSR(MCONFIGPTR, 'hF15)
 `DEF_CSR(MENVCFG, 'h30A)
 
 `DEF_CSR_SHADOW(SSTATUS, 'h100)
-`DEF_CSR(STVEC, 'h105)
+`DEF_CSR_L(STVEC, 'h105, 39) // 39
 // `DEF_CSR(SIP, 'h144)
 // `DEF_CSR(SIE, 'h104)
 `DEF_CSR(SCOUNTEREN, 'h106)
 `DEF_CSR(SSCRATCH, 'h140)
-`DEF_CSR(SEPC, 'h141)
-`DEF_CSR(SCAUSE, 'h142)
-`DEF_CSR(STVAL, 'h143)
+`DEF_CSR_L(SEPC, 'h141, 39) // 39
+`DEF_CSR_L(SCAUSE, 'h142, 6) // 6
+`DEF_CSR_L(STVAL, 'h143, 39) // 39
 `DEF_CSR(SENVCFG, 'h10A)
 `DEF_CSR(SATP, 'h180)
 `DEF_CSR(STIMECMP, 'h14D)
@@ -174,6 +190,8 @@ localparam FFLAGS_ID = 'h001;
 `DEF_CSR_SHADOW(MHPMEVENT29, 'h33D)
 `DEF_CSR_SHADOW(MHPMEVENT30, 'h33E)
 `DEF_CSR_SHADOW(MHPMEVENT31, 'h33F)
+
+initial STIMECMP = 64'hFFFF_FFFF_FFFF_FFFF;
 
 `define SIE 1
 `define SPIE 5
@@ -249,7 +267,16 @@ function bit CanFireInterupt(bit[1:0] target_prvlg, bit[5:0] cause);
     return 0;
 endfunction
 
+reg do_csr_write = 0;
+reg [63:0]csr_w_val = 0;
+
 always @(posedge clock) begin
+    /*
+    if(!reset_mod) begin
+        SetupCSRs();
+    end
+    else begin
+*/
     MTIME <= MTIME + 1;
     if (write_mtimecmp) begin
         MTIMECMP <= mtimecmp_new_val;
@@ -286,7 +313,7 @@ always @(posedge clock) begin
             interrupt_code <= 9;
         end
     end
-    
+        
     if (exe_interrupt & interrupt_pending) begin
         DoException(1, interrupt_code, 0);
         interrupt_pending <= 0;
@@ -331,6 +358,11 @@ always @(posedge clock) begin
         ECALL_Handle: HandleSYSTEM_SPECIAL();
         default: begin end
     endcase
+    if(do_csr_write) begin
+        WriteCSR(csr_w_val);
+        do_csr_write <= 0;
+        done <= 1;
+    end
     if(!reset_mod) begin
         SetupCSRs();
     end
@@ -349,6 +381,8 @@ endtask
 
 reg[63:0] v = 0;
 
+wire will_write = (f3[1:0] == 2'b01) || (rs1 != 0);
+
 task automatic HandleCSR();
     unique case(f3)
     `CSRRW: HandleCSRRW();
@@ -359,7 +393,7 @@ task automatic HandleCSR();
     `CSRRSI: HandleCSRRSI();
     default: `UNREACHABLE // TODO: exception
     endcase
-    done <= 1;
+    done <= !will_write;
     state <= Idle;
 endtask
 
@@ -385,27 +419,28 @@ endtask
 task automatic DoException(input interrupt, input [5:0] code, input [63:0] val);
     // TODO: handle vectored mode
     logic [63:0] cause = {{interrupt, {57{1'b0}}, code}};
-    if((interrupt ? MIDELEG[code] : MEDELEG[code]) && current_privilege != `MACHINE) begin
+    if((interrupt ? MIDELEG[code[3:0]] : MEDELEG[code[4:0]]) && current_privilege != `MACHINE) begin
         WriteToSCAUSE(cause);
-        new_pc <= STVEC;
-        SEPC <= current_pc;
-        STVAL <= val;
+        new_pc_r <= STVEC;
+        SEPC <= current_pc[38:0];
+        STVAL <= val[38:0];
         MSTATUS[`SIE] <= 0;
         MSTATUS[`SPIE] <= MSTATUS[`SIE];
         MSTATUS[`SPP] <= current_privilege[0];
         current_privilege <= `SUPERVISOR;
     end else begin
         WriteToMCAUSE(cause);
-        new_pc <= MTVEC;
-        MEPC <= current_pc;
+        new_pc_r <= MTVEC;
+        MEPC <= current_pc[38:0];
+        MTVAL <= val[38:0];
         MSTATUS[`MIE] <= 0;
         MSTATUS[`MPIE] <= MSTATUS[`MIE];
         MSTATUS[`MPP] <= current_privilege;
         current_privilege <= `MACHINE;
-        MTVAL <= val;
     end
 
     use_new_pc <= 1;
+    
 endtask
 
 task automatic HandleSFENCE();
@@ -425,7 +460,8 @@ task automatic HandleSRET();
 
     MSTATUS[`MPRV] <= 0;
 
-    new_pc <= SEPC;
+    //new_pc_r <= SEPC;
+    new_pc_r <= SEPC[38:0];
     use_new_pc <= 1;
 endtask
 
@@ -439,12 +475,13 @@ task automatic HandleMRET();
 
     MSTATUS[`MPRV] <= 0;
 
-    new_pc <= MEPC;
+    //new_pc_r <= MEPC;
+    new_pc_r <= MEPC[38:0];
     use_new_pc <= 1;
 endtask
-
+ 
 task automatic HandleCSRRWI();
-    WriteCSR(uimm);
+    WriteCSRSchd(uimm);
     if(rd != 0) begin
         read_csr <= v;
         write_rd <= 1;   
@@ -453,20 +490,20 @@ endtask
 
 task automatic HandleCSRRSI();
     if(uimm != 0)
-        WriteCSR(v | uimm);
+        WriteCSRSchd(v | uimm);
     read_csr <= v;
     write_rd <= 1; 
 endtask
 
 task automatic HandleCSRRCI();
     if(uimm != 0)
-        WriteCSR(v & ~uimm);
+        WriteCSRSchd(v & ~uimm);
     read_csr <= v;
     write_rd <= 1; 
 endtask
 
 task automatic HandleCSRRW();
-    WriteCSR(val1_local);
+    WriteCSRSchd(val1_local);
     if(rd != 0) begin
         read_csr <= v;
         write_rd <= 1;   
@@ -475,16 +512,21 @@ endtask
 
 task automatic HandleCSRRS();
     if(rs1 != 0)
-        WriteCSR(v | val1_local);
+        WriteCSRSchd(v | val1_local);
     read_csr <= v;
     write_rd <= 1;   
 endtask
 
 task automatic HandleCSRRC();
     if(rs1 != 0)
-        WriteCSR(v & ~val1_local);
+        WriteCSRSchd(v & ~val1_local);
     read_csr <= v;
     write_rd <= 1;
+endtask
+
+task static WriteCSRSchd(input [63:0] inp);
+    do_csr_write <= 1;
+    csr_w_val <= inp;
 endtask
 
 task static WriteCSR(input [63:0] inp);
@@ -498,9 +540,9 @@ task static WriteCSR(input [63:0] inp);
         MCOUNTINHIBIT_ID: WriteToMCOUNTINHIBIT(inp);
         MEPC_ID: WriteToMEPC(inp);
         MCAUSE_ID: WriteToMCAUSE(inp);
-        FCSR_ID: WriteToFCSR(inp);
-        FRM_ID: WriteToFRM(inp);
-        FFLAGS_ID: WriteToFFALGS(inp);
+        //FCSR_ID: WriteToFCSR(inp);
+        //FRM_ID: WriteToFRM(inp);
+        //FFLAGS_ID: WriteToFFALGS(inp);
         MSCRATCH_ID: WriteToMSCRATCH(inp);
         `WRT_CSR(MTVAL)
 
@@ -589,28 +631,29 @@ task static WriteCSR(input [63:0] inp);
 endtask
 
 task static WriteToMTVAL(input [63:0] inp);
-    MTVAL <= inp;
+    MTVAL <= inp[38:0];
 endtask
 task static WriteToMENVCFG(input [63:0] inp);
     MENVCFG[63] <= inp[63];
 endtask
-task static WriteToMIDELEG(input [63:0] inp); MIDELEG <= inp; endtask
-task static WriteToMEDELEG(input [63:0] inp); MEDELEG <= inp; endtask
+task static WriteToMIDELEG(input [63:0] inp); MIDELEG <= inp[10:0]; endtask
+task static WriteToMEDELEG(input [63:0] inp); MEDELEG <= inp[18:0]; endtask
 task static WriteToMINSTRET(input [63:0] inp); MINSTRET <= inp; endtask
 task static WriteToMCOUNTEREN(input [63:0] inp); MCOUNTEREN <= inp; endtask
-task static WriteToMCOUNTINHIBIT(input [63:0] inp); MCOUNTINHIBIT <= inp; endtask
+task static WriteToMCOUNTINHIBIT(input [63:0] inp); endtask
 task static WriteToMSCRATCH(input [63:0] inp); MSCRATCH <= inp; endtask
-task static WriteToMEPC(input [63:0] inp); MEPC[63:1] <= inp[63:1]; endtask // TODO: update when C extension is implemented
+task static WriteToMEPC(input [63:0] inp); MEPC[38:1] <= inp[38:1]; endtask // TODO: update when C extension is implemented
 task static WriteToMCAUSE(input [63:0] inp); 
     if(ValidateInterruptID(inp[63], inp[62:0])) begin
-        MCAUSE <= inp;
+        MCAUSE <= {inp[63], inp[4:0]};
+        //MCAUSE <= inp;
     end begin
         // TODO: raise exception
     end
 endtask
-task static WriteToFCSR(input [63:0] inp); FCSR[7:0] <= inp[7:0]; endtask
-task static WriteToFFALGS(input [63:0] inp); FCSR[4:0] <= inp[4:0]; endtask
-task static WriteToFRM(input [63:0] inp); FCSR[7:5] <= inp[2:0]; endtask
+//task static WriteToFCSR(input [63:0] inp); FCSR[7:0] <= inp[7:0]; endtask
+//task static WriteToFFALGS(input [63:0] inp); FCSR[4:0] <= inp[4:0]; endtask
+//task static WriteToFRM(input [63:0] inp); FCSR[7:5] <= inp[2:0]; endtask
 
 
 function static bit ValidateInterruptID(input IsInterrupt, input[62:0] ExCode);
@@ -645,14 +688,14 @@ task static WriteToMTVEC(input [63:0] inp);
     if(inp[1:0] < 2) begin
         MTVEC[1:0] <= inp[1:0];
     end
-    MTVEC[63:2] <= inp[63:2];
+    MTVEC[38:2] <= inp[38:2];
 endtask
 
 task static WriteToSTVEC(input [63:0] inp);
     if(inp[1:0] < 2) begin
         STVEC[1:0] <= inp[1:0];
     end
-    STVEC[63:2] <= inp[63:2];
+    STVEC[38:2] <= inp[38:2];
 endtask
 
 task static WriteMIE(input [63:0] inp);
@@ -689,16 +732,16 @@ task static WriteToSSCRATCH(input [63:0] inp);
 endtask
 
 task static WriteToSEPC(input [63:0] inp);
-    SEPC[63:1] <= inp[63:1];
+    SEPC[38:1] <= inp[38:1];
 endtask
 
 // TODO: validate inp
 task static WriteToSCAUSE(input [63:0] inp);
-    SCAUSE <= inp;
+    SCAUSE <= {inp[63], inp[4:0]};
 endtask
 
 task static WriteToSTVAL(input [63:0] inp);
-    STVAL <= inp;
+    STVAL <= inp[38:0];
 endtask
 
 task static WriteToSENVCFG(input [63:0] inp);
@@ -722,37 +765,38 @@ endtask
 task static ReadCSR();
 if(can_read) begin
     unique case(CSRi)
-    `RET_CSR(MISA)
-    `RET_CSR(MVENDORID)
-    `RET_CSR(MARCHID)
+    //`RET_CSR(MISA)
+    `RET_CSR_SHADOW(MISA, MISA_v)
+    `RET_CSR_SHADOW(MVENDORID, 64'b0)
+    `RET_CSR_SHADOW(MARCHID, 64'b0)
     `RET_CSR(MSTATUS)
-    `RET_CSR(MTVEC)
-    `RET_CSR(MEDELEG)
-    `RET_CSR(MIDELEG)
+    `RET_CSR_SHADOW(MTVEC, {{25{MTVEC[38]}}, MTVEC})
+    `RET_CSR_SHADOW(MEDELEG, {45'b0, MEDELEG})
+    `RET_CSR_SHADOW(MIDELEG, {53'b0, MIDELEG})
     `RET_CSR(MIP)
     `RET_CSR(MIE)
     `RET_CSR_SHADOW(MCYCLE, MTIME)
     `RET_CSR(MINSTRET)
     `RET_CSR_SHADOW(MCOUNTEREN, {32'b0, MCOUNTEREN[31:0]})
-    `RET_CSR(MCOUNTINHIBIT)
+    `RET_CSR_SHADOW(MCOUNTINHIBIT, 64'b0)
     `RET_CSR(MSCRATCH)
-    `RET_CSR(MEPC)
-    `RET_CSR(MCAUSE)
-    `RET_CSR(MTVAL)
-    `RET_CSR(MCONFIGPTR)
+    `RET_CSR_SHADOW(MEPC, {{25{MEPC[38]}}, MEPC})
+    `RET_CSR_SHADOW(MCAUSE, {MCAUSE[5], 58'b0, MCAUSE[4:0]})
+    `RET_CSR_SHADOW(MTVAL, {{25{MTVAL[38]}}, MTVAL})
+    `RET_CSR_SHADOW(MCONFIGPTR, 64'b0)
     `RET_CSR(MENVCFG)
-    `RET_CSR(FCSR)
-    `RET_CSR(MHARTID)
-    `RET_CSR(MIMPID)
+    //`RET_CSR(FCSR)
+    `RET_CSR_SHADOW(MHARTID, 64'b0)
+    `RET_CSR_SHADOW(MIMPID, 64'b0)
 
-    `RET_CSR(STVEC)
+    `RET_CSR_SHADOW(STVEC, {{25{STVEC[38]}}, STVEC})
     `RET_CSR_SHADOW(SIP, MIP) // TODO: zero M mode fields
     `RET_CSR_SHADOW(SIE, MIE) // TODO: zero M mode fields
     `RET_CSR_SHADOW(SCOUNTEREN, {32'b0, SCOUNTEREN[31:0]})
     `RET_CSR(SSCRATCH)
-    `RET_CSR(SEPC)
-    `RET_CSR(SCAUSE)
-    `RET_CSR(STVAL)
+    `RET_CSR_SHADOW(SEPC, {{25{SEPC[38]}}, SEPC})
+    `RET_CSR_SHADOW(SCAUSE, {SCAUSE[5], 58'b0, SCAUSE[4:0]})
+    `RET_CSR_SHADOW(STVAL, {{25{STVAL[38]}}, STVAL})
     `RET_CSR(SENVCFG)
     `RET_CSR(SATP)
     `RET_CSR(STIMECMP)
@@ -821,8 +865,8 @@ if(can_read) begin
     `RET_CSR_SHADOW(MHPMEVENT30, 0)
     `RET_CSR_SHADOW(MHPMEVENT31, 0)
 */
-    FFLAGS_ID: v <= {{59{1'b0}} ,FCSR[4:0]};
-    FRM_ID: v <=  {{57{1'b0}}, FCSR[7:5], {4{1'b0}}};
+   // FFLAGS_ID: v <= {{59{1'b0}} ,FCSR[4:0]};
+   // FRM_ID: v <=  {{57{1'b0}}, FCSR[7:5], {4{1'b0}}};
 
     SSTATUS_ID: v <=  {MSTATUS[63], {29{1'b0}}, MSTATUS[33:0]};
     default: begin DoException(0, `ILL_INSN, 0); v <= 0; $display("Unknown CSR READ index: %x", CSRi);  end // throw some kind of exception or error???
@@ -846,25 +890,20 @@ task static SetupCSRs();
     write_rd <= 0;
     interrupt_pending <= 0;
 
-    MISA <= 0;
+    // MISA <= 0;
     
-    MISA[63:62] <= 2;
-    MISA[0] <= 1; // A
-    MISA[8] <= 1; // I
-    MISA[12] <= 1; // M
-    MISA[18] <= 1; // Supervisor
+    //MISA[63:62] <= 2;
+   // MISA[0] <= 1; // A
+    //MISA[8] <= 1; // I
+    //MISA[12] <= 1; // M
+    //MISA[18] <= 1; // Supervisor
     //MISA[2] <= 1; // C
-    MISA[20] <= 1; // U
+    //MISA[20] <= 1; // U
 
     MTIME <= 0;
     MTIMECMP <= 64'hFFFF_FFFF_FFFF_FFFF;
     STIMECMP <= 64'hFFFF_FFFF_FFFF_FFFF;
 
-    MIMPID <= 0;
-    MSTATUS <= 0;
-    MVENDORID <= 0;
-    MARCHID <= 0;
-    MHARTID <= 0;
     MINSTRET <= 0;
     MIDELEG <= 0;
     MEDELEG <= 0;
@@ -872,14 +911,11 @@ task static SetupCSRs();
     MIP <= 0;
     MIE <= 0;
     MCOUNTEREN <= 0;
-    MCOUNTINHIBIT <= 0;
+    //MCOUNTINHIBIT <= 0;
     MSCRATCH <= 0;
     MEPC <= 0;
     MCAUSE <= 0;
     MTVAL <= 0;
-    MCONFIGPTR <= 0;
-    MENVCFG <= 0;
-    FCSR <= 0;
 
     SCOUNTEREN <= 0;
     SEPC <= 0;

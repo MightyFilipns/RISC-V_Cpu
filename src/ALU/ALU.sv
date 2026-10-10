@@ -244,15 +244,15 @@ reg flag3;
 reg flag4;
 
 logic [127:0] quotient_full1;
-logic [127:0] remainder_full1;
+logic [128:0] remainder_full1;
 
 logic [127:0] quotient_full2;
-logic [127:0] remainder_full2;
+logic [128:0] remainder_full2;
 
 always_comb begin
     quotient_full1  = (quotient_temp - (~quotient_temp)) - 1;
     remainder_full1 = (remainder_temp + denominator_reg) >>> 64;
-    
+
     quotient_full2 = {(quotient_temp - (~quotient_temp))};
     remainder_full2 = {remainder_temp >> 64};
 end

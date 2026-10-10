@@ -286,9 +286,9 @@ bool RunTest(const char * str, bool do_trace)
 		if (ts && !has_printed && thr != '\r')
 		{
 			cout << thr;
-			if (tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__IER & 2)
-				tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__trans_empty = 1;
-			tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] = tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] | (1 << 5) | (1 << 6);
+			//if (tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__IER & 2)
+				//tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__trans_empty = 1;
+			//tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] = tb->rootp->RISC_V_Cpu__DOT__iommu__DOT__UART_regs[5] | (1 << 5) | (1 << 6);
 			has_printed = true;
 		}
 
