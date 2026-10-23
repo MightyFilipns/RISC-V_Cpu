@@ -39,10 +39,24 @@ module CPU_top(
     input wire debug_btn,
     //input wire debug_btn2,
 
-    output wire tx_out
+    output wire tx_out,
     //output wire recv_dbg,
     //output wire recv_dbg2
+    
+    inout [7:0] ft_usb,
+    input wire ft_rxf,
+    input wire ft_txe,
+    output wire ft_rd,
+    output wire ft_wr,
+    output wire ft_siwu,
+    input wire ft_clk,
+    output wire ft_oe
 );
+
+assign ft_siwu = 1;
+assign ft_wr = 0;
+assign ft_usb = !ft_oe ? 8'bz : 8'b0;
+wire [7:0] ft_data = ft_usb;
 
 // 320 MHz
 wire chip_clock;
@@ -71,7 +85,7 @@ wire [7:0] recv_data;
 reg cpu_enable_deb = 0;
 reg cntrl_reset = 0;
 
- reg [4:0] flush_cntr = 0;
+reg [4:0] flush_cntr = 0;
 
 wire init_calib_complete;
 
@@ -124,7 +138,7 @@ typedef enum bit[3:0]
     Done
 } ram_data_state_e;
 
-ram_data_state_e ram_data = Waiting;
+ram_data_state_e ram_data = Len1;
 
 assign ledout = ~(ram_data == Waiting);
 assign ledout2 = cpu_enable_deb;
@@ -147,6 +161,8 @@ reg cr1 = 1;
 (* ASYNC_REG = "true" *)
 reg cr2 = 1;
 
+wire ft_rxf_int = ft_rxf;
+
 RISC_V_Cpu cpu(
     .clock(controller_clock),
     .do_store_o(do_store),
@@ -160,14 +176,6 @@ RISC_V_Cpu cpu(
     .RX(RX),
     .TX(TX),
     .enable(cpu_enable_deb)
-);
-
-UART_read uart_data(
-    .clock(controller_clock),
-    .rx(RX),
-    .reset(cr2),
-    .recieve(recv_data),
-    .recv_data_ready(recv_data_ready)
 );
 
 clk_wiz_0 plls
@@ -184,6 +192,32 @@ reg terminal = 0;
 reg ue1 = 1;
 (* ASYNC_REG = "true" *)
 reg ue2 = 1;
+
+wire almost_full;
+wire fi_full;
+wire fi_empty;
+assign ft_oe = 0;
+assign ft_rd = almost_full;
+
+reg rd_en = 1;
+wire[7:0] fi_dout;
+
+fifo_generator_0 inst (
+    .rst(!cntrl_reset),
+    .wr_clk(ft_clk),
+    .rd_clk(controller_clock),
+    .din(ft_data),
+    .wr_en(!ft_rxf_int & !ft_rd),
+    .rd_en(rd_en),
+    .dout(fi_dout),
+    .full(fi_full),
+    .almost_full(almost_full),
+    .empty(fi_empty)
+);
+
+
+
+reg read_fifo_cycle = 0;
 
 always_ff @(posedge board_clock) begin
     terminal <= (bounce_cntr == 23'd1);
@@ -258,8 +292,7 @@ reg schd_write = 0;
 reg write_done = 0;
 
 always_ff @(posedge controller_clock) begin
-    //if(!(cmd_ready & init_calib_complete) && recv_data_ready)
-       // data_fail <= 1;
+    read_fifo_cycle <= rd_en && !fi_empty;
 
     ce1 <= cpu_enable;
     ce2 <= ce1;
@@ -272,10 +305,18 @@ always_ff @(posedge controller_clock) begin
     end
 
     
-    if (recv_data_ready && (ram_data == DataTrans)) begin
+    if (read_fifo_cycle && (ram_data == DataTrans)) begin
         data_cntr_reg <= data_cntr_reg - 1;
-        data_temp <= (data_temp >> 8) | (recv_data << 120);
+        data_temp <= (data_temp >> 8) | (fi_dout << 120);
         flush_cntr <= flush_cntr - 5'b1;
+        if(flush_cntr == 1) begin
+            rd_en <= 0;
+            schd_write <= 1;
+            // We assume that the FIFO can accept data at anytime
+            app_wdf_wren <= 1;
+            app_wdf_end <= 1;
+        end
+        // now data is written evey cycle so when the datais commited to ram it lags one behind fix
     end
 
     if(init_calib_complete) begin
@@ -320,44 +361,32 @@ always_ff @(posedge controller_clock) begin
             cool_down <= cool_down - 3'b1;
         end
 
-        if ((!data_transfered) & recv_data_ready) begin
-            if (recv_data == 8'hFE) begin
-                ram_data <= Len1;
-                data_transfered <= 1;
-            end
-        end
         unique case (ram_data)
             Waiting: begin
             end
-            Len1: if (recv_data_ready) begin
-                data_cntr_reg[7:0] <= recv_data;
+            Len1: if (read_fifo_cycle) begin
+                data_cntr_reg[7:0] <= fi_dout;
                 ram_data <= Len2;
             end
-            Len2: if (recv_data_ready) begin
-                data_cntr_reg[15:8] <= recv_data;
+            Len2: if (read_fifo_cycle) begin
+                data_cntr_reg[15:8] <= fi_dout;
                 ram_data <= Len3;
             end
-            Len3: if (recv_data_ready) begin
-                data_cntr_reg[23:16] <= recv_data;
+            Len3: if (read_fifo_cycle) begin
+                data_cntr_reg[23:16] <= fi_dout;
                 ram_data <= Len4;
             end
-            Len4: if (recv_data_ready) begin
-                data_cntr_reg[31:24] <= recv_data;
+            Len4: if (read_fifo_cycle) begin
+                data_cntr_reg[31:24] <= fi_dout;
                 ram_data <= DataTrans;
                 flush_cntr <= 16;
                 app_cmd <= `WRITE;
-                app_addr <= 26'hFF7F8;
+                app_addr <= 28'hFF800;
             end
             DataTrans: begin
-                if(flush_cntr == 0) begin
-                    flush_cntr <= 16;
-                    schd_write <= 1;
-                    app_addr <= app_addr + 8;
-                    // We assume that the FIFO can accept data at anytime
-                    app_wdf_wren <= 1;
-                    app_wdf_end <= 1;
-                end
                 if(schd_write) begin
+                    if(flush_cntr == 0)
+                        flush_cntr <=  read_fifo_cycle ? 15 : 16;
                     app_wdf_wren <= 0;
                     app_wdf_end <= 0;
                     if(app_rdy) begin
@@ -366,7 +395,9 @@ always_ff @(posedge controller_clock) begin
                     end
                 end
                 if(app_en && app_rdy) begin
+                    rd_en <= 1;
                     app_en <= 0;
+                    app_addr <= app_addr + 8;
                     if (data_cntr_reg == 0) begin
                         ram_data <= Waiting;
                     end

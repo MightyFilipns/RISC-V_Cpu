@@ -17,8 +17,8 @@ input wire enable;
 
 // CPU registers
 reg [`REGLEN : 0] registers[32] =  '{default: '0};
-reg [`REGLEN : 0] PC = 64'h1FF000;
-reg [31:0] current_insn = 0;
+(* mark_debug = "true" *) reg [`REGLEN : 0] PC = 64'h1FF000;
+(* mark_debug = "true" *) reg [31:0] current_insn = 0;
 wire [1:0] current_mode;
 // U - 0
 // S - 1
@@ -91,7 +91,7 @@ typedef enum bit[3:0]
     WriteBack
 } cpu_state_e;
 
-cpu_state_e state = Fetch;
+(* mark_debug = "true" *) cpu_state_e state = Fetch;
 
 wire [63:0] mtime;
 wire [63:0] mtimecmp;
