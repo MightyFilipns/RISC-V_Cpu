@@ -1,6 +1,5 @@
 // ALU hardcoded to 64bits
 
-// TODO: add 32bit mode
 module CPU_ALU(clk, val1, val2, val1_signed, val2_signed, outval, operation, done, reset, return_32bit, return_high_bits);
 `ifdef VERILATOR
     `include "Defines.v"
@@ -50,8 +49,6 @@ typedef enum bit[3 : 0]
     OpXor
 } alu_op_mode_e;
 
-wire[127:0] bits_to_return = is_result_negative && !special_case ? ~unsigned_result + 1 : unsigned_result;
-
 typedef enum bit[1 : 0]
 {
     Idle,
@@ -62,32 +59,34 @@ typedef enum bit[1 : 0]
 
 alu_calc_state_e state = Idle;
 
-reg cond1 = 0;
-reg cond2 = 0;
-
-reg [63:0] alt_val1 = 0;
-reg [63:0] alt_val2 = 0;
-
 reg [63:0] sh_inp1 = 0;
 reg [5:0] sh_amt = 0;
 
-wire [5:0] bit_toselect = return_32bit ? 31 : 63;
+//wire [5:0] bit_toselect = return_32bit ? 31 : 63;
+
+wire sel1 = return_32bit ? val1[31] : val1[63];
+wire sel2 = return_32bit ? val2[31] : val2[63];
+
+wire        neg     = is_result_negative && !special_case;
+wire        lo_zero = (unsigned_result[63:0] == 0);
+wire [63:0] sel     = return_high_bits ? unsigned_result[127:64] : unsigned_result[63:0];
+wire        neg_cin = neg & (~return_high_bits | lo_zero);
+wire [63:0] out_next = (sel ^ {64{neg}}) + neg_cin;
+
+wire c1 = val1_signed & (return_32bit ? val1[31] : val1[63]);
+wire c2 = val2_signed & (return_32bit ? val2[31] : val2[63]);
 
 always @(posedge clk) begin
     if(done)
         done <= 0;
     if(reset) begin
         state <= Init;
-        cond1 <= (val1_signed && val1[bit_toselect]);
-        cond2 <= (val2_signed && val2[bit_toselect]);
-        alt_val1 <= ~val1 + 1;
-        alt_val2 <= ~val2 + 1;
     end
     unique case(state)
     Idle: begin /* Do nothing */ end
     Init: begin
-        unsigned_val1[63:0] <= (cond1 ? alt_val1 : val1) & mask32bit;
-        unsigned_val2[63:0] <= (cond2 ? alt_val2 : val2) & mask32bit;
+        unsigned_val1 <= ((val1 ^ {64{c1}}) & mask32bit) + c1;
+        unsigned_val2 <= ((val2 ^ {64{c2}}) & mask32bit) + c2;
         special_case <= 0;
         state <= Calculate;
     end
@@ -95,7 +94,7 @@ always @(posedge clk) begin
         if(is_signed_res) begin
             DetermineSign();
         end else begin
-            is_result_negative <= 0;
+            is_result_negative <= (operation == OpMul) && val1_signed && val1[63];
         end
         unique case(operation)
             OpMul:                  MUL();
@@ -105,7 +104,7 @@ always @(posedge clk) begin
             OpShiftLeft,
             OpShiftRightArthimetic: LogicShifter(operation == OpShiftLeft, operation == OpShiftRightArthimetic);
             OpAdd:                  unsigned_result[63:0]  <= ADD();
-            OpSub:                  unsigned_result[63:0]  <= SUB();
+            OpSub:                  unsigned_result[63:0]  <= ADD();
             OpSetLessThan:          unsigned_result[63:0]  <= SLT();
             OpSetLessThanUnsigned:  unsigned_result[63:0]  <= SLTU();
             OpAnd:                  unsigned_result[63:0]  <= AND();
@@ -118,65 +117,64 @@ always @(posedge clk) begin
         end
     end
     Finalize: begin
-        outval <= return_high_bits ? bits_to_return[127:64] : bits_to_return[63:0];
+        outval <= out_next;
         done <= 1;
         state <= Idle;
     end
     endcase
 end
 
+wire do_sub = (operation != OpAdd);
+wire [64:0] sum = {1'b0,val1} + {1'b0, val2 ^ {64{do_sub}}} + do_sub;
+wire [63:0] add_res = sum[63:0];
+wire sltu = ~sum[64];
+wire slt  = (val1[63] ^ val2[63]) ? val1[63] : sum[63];
+
 typedef enum bit[2 : 0]
 {
     Idle_shifter,
     St0,
     St1,
-    St2,
-    St3
+    St2
 } shifter_state_e;
 
 shifter_state_e sh_state = St0;
 
-
 reg[63:0] pre;
 reg[63:0] res;
 reg fill_bit = 0;
+
 task automatic LogicShifter(input is_left, input arth);
-    logic[63:0] res2;
+    logic [63:0] in;
+    logic [63:0] res2;
     logic [63:0] s0, s1, s2, s3, s4;
-    
+
     case(sh_state)
         Idle_shifter: begin end
         St0: begin
-            sh_inp1 <= return_32bit ? {arth ? {32{unsigned_val1[31]}} : 32'b0, unsigned_val1[31:0]} : unsigned_val1;
-            sh_amt <= return_32bit ? {1'b0, unsigned_val2[4:0]} : unsigned_val2[5:0];
-            sh_state <= St1;
-            if(arth) begin
-                fill_bit <= return_32bit ? unsigned_val1[31] : unsigned_val1[63];
-            end else begin
-                fill_bit <= 0;
-            end
+            // 32-bit extend + left-shift reversal in one step
+            in = return_32bit ? {arth ? {32{unsigned_val1[31]}} : 32'b0, unsigned_val1[31:0]}
+                              : unsigned_val1;
+            for (integer i = 0; i < 64; i = i + 1)
+                pre[i] <= is_left ? in[63-i] : in[i];
 
+            sh_amt <= return_32bit ? {1'b0, unsigned_val2[4:0]} : unsigned_val2[5:0];
+            fill_bit <= arth ? (return_32bit ? unsigned_val1[31] : unsigned_val1[63]) : 1'b0;
+            sh_state <= St1;
         end
         St1: begin
-            for (integer i = 0; i < 64; i = i + 1) begin
-                pre[i] <= is_left ? sh_inp1[64-1-i] : sh_inp1[i];
-            end
+            s0 = sh_amt[0] ? {{1{fill_bit}},  pre[63:1]}  : pre;
+            s1 = sh_amt[1] ? {{2{fill_bit}},  s0[63:2]}   : s0;
+            s2 = sh_amt[2] ? {{4{fill_bit}},  s1[63:4]}   : s1;
+            s3 = sh_amt[3] ? {{8{fill_bit}},  s2[63:8]}   : s2;
+            s4 = sh_amt[4] ? {{16{fill_bit}}, s3[63:16]}  : s3;
+            res <= sh_amt[5] ? {{32{fill_bit}}, s4[63:32]} : s4;
             sh_state <= St2;
         end
         St2: begin
-            s0 = sh_amt[0] ? {{1{fill_bit}},        pre[63:1]} : pre;
-            s1 = sh_amt[1] ? {{2{fill_bit}},         s0[63:2]} : s0;
-            s2 = sh_amt[2] ? {{4{fill_bit}},         s1[63:4]} : s1;
-            s3 = sh_amt[3] ? {{8{fill_bit}},         s2[63:8]} : s2;
-            s4 = sh_amt[4] ? {{16{fill_bit}},        s3[63:16]} : s3;
-            res <= sh_amt[5] ? {{32{fill_bit}},       s4[63:32]} : s4;
-            sh_state <= St3;
-        end
-        St3: begin
             for (integer i = 0; i < 64; i = i + 1)
-                res2[i] = is_left ? res[64-1-i] : res[i];
-            
-            unsigned_result[63:0] <= return_32bit ? {{32{res2[31]}}, res2[31:0]} : res2;
+                res2[i] = is_left ? res[63-i] : res[i];
+            unsigned_result[63:0] <= res2;
             sh_state <= St0;
             state <= Finalize;
         end
@@ -202,11 +200,7 @@ task automatic MUL();
             mul_state <= mul_St2;
         end
         mul_St2: begin
-            if(val1_signed && !val2_signed && val1[63]) begin
-                unsigned_result <= ~mult_temp + 1;
-            end else begin
-                unsigned_result <= mult_temp;
-            end
+            unsigned_result <= mult_temp;
             mul_state <= mul_St1;
             state <= Finalize;
         end
@@ -218,133 +212,63 @@ typedef enum bit[2 : 0]
 {
     Idle_div,
     div_St0,
-    div_check,
     div_St1,
     div_St2,
-    div_St3,
-    div_St4
+    div_St3
 } div_state_e;
 
 div_state_e div_state = div_St0;
 
-reg [6:0] div_index = 0;
-reg signed [128:0] remainder_temp;
-reg [127:0] quotient_temp;
-reg signed [128:0] denominator_reg;
-
-reg[63:0] quotient;
-reg[63:0] remainder;
-
-reg [63:0] lval1;
-reg [63:0] lval2;
-
 reg flag1;
-reg flag2;
-reg flag3;
-reg flag4;
 
-logic [127:0] quotient_full1;
-logic [128:0] remainder_full1;
+reg [64:0] div_R;     // partial remainder, 65 bits
+reg [63:0] div_Q;     // starts as dividend, quotient bits shift in
+reg [64:0] div_D;     // divisor, zero-extended
+reg [6:0]  cnt;
 
-logic [127:0] quotient_full2;
-logic [128:0] remainder_full2;
+wire [64:0] shifted = {div_R[63:0], div_Q[63]};
 
-always_comb begin
-    quotient_full1  = (quotient_temp - (~quotient_temp)) - 1;
-    remainder_full1 = (remainder_temp + denominator_reg) >>> 64;
-
-    quotient_full2 = {(quotient_temp - (~quotient_temp))};
-    remainder_full2 = {remainder_temp >> 64};
-end
+wire        div_fix = (div_state == div_St3);
+wire [64:0] div_A   = div_fix ? div_R : shifted;
+wire        div_sub = ~div_R[64] & ~div_fix;
+wire [64:0] R_next  = div_A + (div_D ^ {65{div_sub}}) + div_sub;
 
 task automatic DIV_MOD(input do_mod);
     reg do_div = 0;
     case(div_state)
         Idle_div: begin end
         div_St0: begin
-            lval1 <= return_32bit ? {{32{1'b0}}, unsigned_val1[31:0]} : unsigned_val1;
-            lval2 <= return_32bit ? {{32{1'b0}}, unsigned_val2[31:0]} : unsigned_val2;
-            div_state <= div_check;
-        end
-        div_check: begin
-            flag1 <= lval2[63:0] == 0;
-            flag2 <= lval1[63] == 1 && lval1[62:0] == 0 && &lval2[63:0] == 1 && val1_signed && do_mod;
-            flag3 <= SignedOverFlow(lval1, lval2) && !do_mod;
-            flag4 <= lval2 > lval1;
             div_state <= div_St1;
+            flag1 <= unsigned_val2[63:0] == 0;
         end
         div_St1: begin
             if(flag1) begin
                 if(do_mod) begin
                     unsigned_result[63:0] <= val1;
                 end else begin
-                    unsigned_result[63:0] <= return_32bit ? 64'h00_00_00_00_FF_FF_FF_FF : 64'hFF_FF_FF_FF_FF_FF_FF_FF;
+                    unsigned_result[63:0] <= 64'hFF_FF_FF_FF_FF_FF_FF_FF;
                 end
                 do_div = 1;
                 special_case <= 1;
-                state <= Finalize;
-                div_state <= div_St0;
-            end
-            if(flag2) begin
-                unsigned_result[63:0] <= 0;
-                special_case <= 1;
-                do_div = 1;
-                state <= Finalize;
-                div_state <= div_St0;
-            end
-            if (flag3) begin
-                unsigned_result[63:0] <= return_32bit ? {{32{1'b0}}, 1'b1, {31{1'b0}}} : {1'b1, {63{1'b0}}};
-                special_case <= 1;
-                do_div = 1;
-                state <= Finalize;
-                div_state <= div_St0;
-            end
-            if(flag4) begin
-                if (do_mod) begin
-                    unsigned_result[63:0] <= return_32bit ? {{32{val1[31]}}, val1[31:0]} : val1;
-                end else begin
-                    unsigned_result[63:0] <= 0;
-                end
-                special_case <= 1;
-                do_div = 1;
                 state <= Finalize;
                 div_state <= div_St0;
             end
             if(!do_div) begin
                 div_state <= div_St2;
-                quotient_temp <= 0;
-                div_index <= 63;
-                remainder_temp <= { {65{1'b0}}, unsigned_val1};
-                denominator_reg <=  {1'b0, unsigned_val2, {64{1'b0}}};
+                div_R <= 0;
+                div_Q <= unsigned_val1;
+                div_D <= {1'b0, unsigned_val2};
+                cnt <= 64;
             end
         end
         div_St2: begin
-            if (div_index == 0)
-                div_state <= div_St3;
-        
-            if (remainder_temp >= 0) begin
-                quotient_temp[div_index] <= 1'b1;
-                remainder_temp <= {remainder_temp[127:0], 1'b0} - denominator_reg;
-            end
-            else begin
-                quotient_temp[div_index] <= 1'b0;
-                remainder_temp <= {remainder_temp[127:0], 1'b0} + denominator_reg;
-            end
-            div_index <= div_index - 7'b1;
+            div_R   <= R_next;
+            div_Q   <= {div_Q[62:0], ~R_next[64]};   // quotient bit = 1 when remainder >= 0
+            cnt <= cnt - 1;
+            if (cnt == 1) div_state <= div_St3;
         end
         div_St3: begin
-            if (remainder_temp < 0) begin
-                quotient <= quotient_full1[63:0];
-                remainder <= remainder_full1[63:0];
-            end
-            else begin
-                quotient <= quotient_full2[63:0];
-                remainder <= remainder_full2[63:0];
-            end
-            div_state <= div_St4;
-        end
-        div_St4: begin
-            unsigned_result[63:0] <= do_mod ? remainder : quotient;
+            unsigned_result[63:0] <= do_mod ? (div_R[64] ? R_next[63:0] : div_R[63:0]) : div_Q;
             state <= Finalize;
             div_state <= div_St0;
         end
@@ -352,35 +276,15 @@ task automatic DIV_MOD(input do_mod);
     endcase
 endtask
 
-function automatic bit SignedOverFlow(input [63:0] in1, input [63:0] in2);
-    if(val1_signed) begin
-        if(return_32bit && $signed(in2[31:0]) == -1 && in1[31] == 1 && in1[30:0] == 0) begin
-            return 1;
-        end
-        else if(!return_32bit && $signed(in2[63:0]) == -1 && in1[63] == 1 && in1[62:0] == 0) begin
-            return 1;
-        end else
-            return 0;
-    end
-    return 0;
-endfunction
-
 function automatic [63:0] ADD();
-    reg[31:0] val32 = val1[31:0] + val2[31:0];
-    return return_32bit ? {{32{val32[31]}}, val32} : 64'(val1 + val2);
+    return add_res;
 endfunction
-
-function automatic [63:0] SUB();
-    reg[31:0] val32 = val1[31:0] - val2[31:0];
-    return return_32bit ? {{32{val32[31]}}, val32} : 64'(val1 - val2);
-endfunction
-
 function automatic [63:0] SLT();
-    return {{63{1'b0}}, $signed(val1) < $signed(val2)};
+    return {{63{1'b0}}, slt};
 endfunction
 
 function automatic [63:0] SLTU();
-    return {{63{1'b0}}, $unsigned(val1) < $unsigned(val2)};
+    return {{63{1'b0}}, sltu};
 endfunction
 
 function automatic [63:0] AND();
@@ -399,9 +303,9 @@ endfunction
 // Assumes is_signed_res == 1
 function void DetermineSign;
 unique case(operation)
-    OpMul: is_result_negative <= val1[bit_toselect] ^ val2[bit_toselect];
-    OpDiv: is_result_negative <= val1[bit_toselect] ^ val2[bit_toselect];
-    OpMod: is_result_negative <= val1[bit_toselect];
+    OpMul: is_result_negative <= sel1 ^ sel2;
+    OpDiv: is_result_negative <= sel1 ^ sel2;
+    OpMod: is_result_negative <= sel1;
     default: is_result_negative <= 0;
 endcase
 endfunction
