@@ -361,6 +361,7 @@ always @(posedge clock) begin
     if(do_csr_write) begin
         WriteCSR(csr_w_val);
         do_csr_write <= 0;
+        interrupt_pending <= 0;
         done <= 1;
     end
     if(!reset_mod) begin
@@ -412,6 +413,7 @@ task static HandleSYSTEM_SPECIAL();
         DoException(0, 3, 0);
     end
 */
+    interrupt_pending <= 0;
     state <= Idle;
     done <= 1;
 endtask
@@ -439,6 +441,7 @@ task automatic DoException(input interrupt, input [5:0] code, input [63:0] val);
         current_privilege <= `MACHINE;
     end
 
+    interrupt_pending <= 0;
     use_new_pc <= 1;
     
 endtask

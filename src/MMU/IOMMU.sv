@@ -78,6 +78,8 @@ reg data_aval = 0;
 `define UART_ID 1
 reg[2:0] uart_priority;
 reg uart_pending;
+// PLIC gateway: set on claim, cleared on complete; the source can't re-pend while in service
+reg uart_in_service = 0;
 reg m_uart_enable;
 reg s_uart_enable;
 
@@ -128,7 +130,7 @@ always_ff @(posedge clock) begin
         UART_regs[`SCR] <= 0;
     end
 
-    if(trans_empty | data_aval)
+    if((trans_empty | data_aval) && !uart_in_service)
         uart_pending <= 1;
 
     do_load_out     <= 0;
@@ -248,12 +250,12 @@ always_ff @(posedge clock) begin
                     24'h201004: begin // S claim/complete
                         if (do_load_in) begin
                             out_val <= uart_pending ? `UART_ID : 0;
+                            uart_in_service <= uart_pending;
                             uart_pending <= 0;
                             load_done_out <= 1;
                         end
                         if (do_store_in) begin
-                            trans_empty <= 0;
-                            data_aval <= 0;
+                            uart_in_service <= 0;
                             store_done_out <= 1;
                         end
                     end
@@ -306,6 +308,8 @@ always_ff @(posedge clock) begin
                                     DLM <= write_value_in[7:0];
                                 end else begin
                                     IER <= write_value_in[3:0];
+                                    trans_empty <= write_value_in[1] && can_send;
+                                    data_aval <= write_value_in[0] && UART_regs[`LSR][0];
                                 end
                                 store_done_out <= 1;
                             end
@@ -389,6 +393,7 @@ always_ff @(posedge clock) begin
     if(!reset) begin
         uart_priority <= 0;
         uart_pending <= 0;
+        uart_in_service <= 0;
         m_uart_enable <= 0;
         s_uart_enable <= 0;
         m_priority_thrs <= 0;

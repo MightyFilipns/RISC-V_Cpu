@@ -154,8 +154,11 @@ reg can_set_btn = 1;
 wire cache_hit;
 reg update_cache = 0;
 
-wire cache_data;
+wire [127:0] cache_data;
 
+reg do_cache_fill = 0;
+// MIG does not hold app_rd_data after app_rd_data_valid, so latch it for the fill
+reg [127:0] fill_buf = 0;
 (* ASYNC_REG = "true" *)
 reg cr1 = 1;
 (* ASYNC_REG = "true" *)
@@ -253,7 +256,6 @@ always_comb begin
 end
 
 
-/*
 DataCache data_cache(
     .clock(controller_clock),
     .reset(cntrl_reset),
@@ -261,24 +263,38 @@ DataCache data_cache(
     .data_in(write_value),
     .update(update_cache),
     .hit(cache_hit),
-    .out_data(cache_data)
+    .out_data(cache_data),
+    .DataSize(DataSize),
+    .fill(do_cache_fill),
+    .fill_data(fill_buf)
 );
-*/
+
 task automatic HandleRead();
-    if(!load_waiting && app_rdy) begin
-        app_cmd <= `READ;
-        app_en <= 1;
-        app_addr <= 27'(eff_addr >> 1);
-        load_waiting <= 1;
-    end
-    if(app_en && app_rdy) begin
-        app_en <= 0;
-    end
-    if(app_rd_data_valid) begin
-        load_waiting <= 0;
-        read_value <= eff_addr[0] ? (app_rd_data[63:0] >> 8) : app_rd_data[63:0];
+    if(cache_hit) begin
+        read_value <= cache_data[63:0];
         load_done <= 1;
         cool_down <= 5;
+        load_waiting <= 0;
+    end else begin
+        if(!load_waiting && app_rdy) begin
+            app_cmd <= `READ;
+            app_en <= 1;
+            app_addr <= {eff_addr[27:4], 3'b000};
+            load_waiting <= 1;
+        end
+        if(app_en && app_rdy) begin
+            app_en <= 0;
+        end
+        if(app_rd_data_valid) begin
+            load_waiting <= 0;
+            read_value <= (app_rd_data >> {eff_addr[3:0], 3'b000});
+            load_done <= 1;
+            cool_down <= 5;
+            fill_buf <= app_rd_data;
+            update_cache <= 1;
+            do_cache_fill <= 1;
+
+        end
     end
 endtask
 
@@ -304,6 +320,9 @@ always_ff @(posedge controller_clock) begin
        cpu_enable_deb <= 1;
     end
 
+    update_cache <= 0;
+    do_cache_fill <= 0;
+
     
     if (read_fifo_cycle && (ram_data == DataTrans)) begin
         data_cntr_reg <= data_cntr_reg - 1;
@@ -327,6 +346,8 @@ always_ff @(posedge controller_clock) begin
                 app_wdf_mask <= ~temp_data_mask;
                 data_temp <= (128'(write_value) << (8'(eff_addr[3:0]) << 3));
                 schd_write <= 1;
+                if (cache_hit)
+                    update_cache <= 1;
             end else begin
                 app_wdf_wren <= 0;
                 app_wdf_end <= 0;
